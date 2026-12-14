@@ -21,6 +21,8 @@ export interface PostFrontmatter {
 export interface PostMeta extends PostFrontmatter {
   slug: string;
   readTime: string;
+  /** "file": `src/post/*.md`, compiled at build time. "runtime": published through the API. */
+  source: "file" | "runtime";
 }
 
 /** A compiled markdown module as produced by mdsvex. */

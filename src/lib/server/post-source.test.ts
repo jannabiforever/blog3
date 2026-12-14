@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { isValidSlug, parsePostSource } from "./post-source";
+
+const post = (frontmatter: string, body = "Hello world.") =>
+  `---\n${frontmatter}\n---\n\n${body}\n`;
+const valid = 'title: A title\ndate: "2026-06-14"\ncategory: Systems\nexcerpt: Summary.';
+
+describe("isValidSlug", () => {
+  it.each(["a", "my-post", "post-2026", "x1-y2"])("accepts %s", (slug) => {
+    expect(isValidSlug(slug)).toBe(true);
+  });
+
+  it.each(["", "My-Post", "-a", "a-", "a--b", "a_b", "a/b", "..", "a.md", "a".repeat(101)])(
+    "rejects %j",
+    (slug) => {
+      expect(isValidSlug(slug)).toBe(false);
+    },
+  );
+});
+
+describe("parsePostSource", () => {
+  it("parses frontmatter and body, estimating readTime", () => {
+    const parsed = parsePostSource("test", post(valid));
+    expect(parsed.frontmatter.title).toBe("A title");
+    expect(parsed.body.trim()).toBe("Hello world.");
+    expect(parsed.readTime).toBe("1 min");
+  });
+
+  it("keeps a readTime override", () => {
+    expect(parsePostSource("test", post(`${valid}\nreadTime: 9 min`)).readTime).toBe("9 min");
+  });
+
+  it("rejects a post without frontmatter", () => {
+    expect(() => parsePostSource("test", "Just a body")).toThrow(/Missing frontmatter/);
+  });
+
+  it("rejects an unquoted date, naming the post", () => {
+    const raw = post(valid.replace('"2026-06-14"', "2026-06-14"));
+    expect(() => parsePostSource("my-post", raw)).toThrow(/my-post/);
+  });
+
+  it("rejects malformed YAML", () => {
+    expect(() => parsePostSource("test", post("title: [unclosed"))).toThrow(/Unreadable/);
+  });
+});

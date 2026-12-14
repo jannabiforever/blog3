@@ -56,11 +56,9 @@ const posts = import.meta.glob("/src/post/*.md", {
   eager: true,
 }) as Record<string, string>;
 
-describe("post frontmatter", () => {
-  it("discovers posts to validate", () => {
-    expect(Object.keys(posts).length).toBeGreaterThan(0);
-  });
-
+// `src/post` may be empty now that posts can also be published at runtime
+// (validated by the API on publish instead), so only check the files present.
+describe.runIf(Object.keys(posts).length > 0)("post frontmatter", () => {
   it.each(Object.entries(posts))("%s has valid frontmatter", (path, raw) => {
     const { data } = matter(raw);
     try {
