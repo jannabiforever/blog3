@@ -21,9 +21,18 @@ Run a single test by name: `pnpm exec vitest run -t "rejects a non-ISO date"` (o
 
 ## Architecture
 
-**Static-first.** `src/routes/+layout.ts` sets `prerender = true` and `trailingSlash = "never"` globally, so every route — including `rss.xml` — is generated at build time. There is no runtime server; `adapter-netlify` only ships a fallback function.
+**Mostly static, posts on demand.** `src/routes/+layout.ts` sets `prerender = true` and `trailingSlash = "never"` globally, but the routes that list or show posts (`/`, `/archive`, `/rss.xml`, `/posts/[slug]`) opt out with `prerender = false` so posts published at runtime appear without a rebuild. They are rendered by the adapter-netlify function and cached on Netlify's CDN under the `posts` cache tag (`src/lib/server/cache.ts`); publishing purges the tag.
 
-**`getAllPosts()` is the single content choke point.** Home, Archive, RSS, prev/next pagers, and the prerender `entries` generator all read through `src/lib/server/posts.ts`. It loads `src/post/*.md` via `import.meta.glob`, validates each file's frontmatter, filters drafts, and returns posts newest-first. Change sorting/filtering here and every surface updates. It lives under `$lib/server` specifically so **Effect (the validator) never enters the client bundle**.
+**`getAllPosts()` is the single content choke point.** Home, Archive, RSS and prev/next pagers all read through `src/lib/server/posts.ts`. It merges two sources, validates frontmatter, filters drafts, and returns posts newest-first (`PostMeta.source` says which):
+
+- `"file"` — `src/post/*.md` via `import.meta.glob`, compiled by mdsvex. Bad frontmatter throws.
+- `"runtime"` — published through the owner-only API and stored in Netlify Blobs (`src/lib/server/store.ts`; `.runtime-posts/` under `pnpm dev`). Rendered to HTML by `src/lib/server/markdown/render.ts`. Invalid ones are logged and skipped. A file post always owns its slug.
+
+It lives under `$lib/server` specifically so **Effect (the validator) never enters the client bundle**.
+
+**Runtime publishing** (`src/routes/api/posts/[slug]/+server.ts`): `PUT` (raw Markdown body) and `DELETE`, gated only by `Authorization: Bearer $BLOG_PUBLISH_TOKEN` (`src/lib/server/auth.ts`, constant-time compare). No accounts. If the env var is unset or under 32 chars the API answers 503. `pnpm blog publish <file.md>` / `pnpm blog delete <slug>` wrap it (`scripts/blog.mjs`). Shared logic lives in `src/lib/server/publish.ts`.
+
+**Web editor** (`/write`, not linked from the site, `noindex`, `no-store`): sign in by pasting the token once (`/write/login`); the cookie is `<expiry>.<HMAC(token, expiry)>` (`src/lib/server/session.ts`, 30 days, rotating the token signs out). **`src/hooks.server.ts` is the gate** for everything under `/write`: form actions and `+server` handlers don't run layout loads, so never rely on `+layout.server.ts` alone there. `/write/[slug]` edits (`new` = new post) via form fields ↔ Markdown (`src/lib/server/editor.ts`); `/write/preview` renders a live preview. Slugs `new`, `login`, `preview` are reserved.
 
 **Frontmatter is an enforced contract** (`src/lib/server/frontmatter.ts`, Effect Schema). A bad/missing field fails the **build** loudly, naming the file and field — and the same `decodeFrontmatter` is exercised in `frontmatter.test.ts` against every real post, so CI catches it too.
 
@@ -34,13 +43,13 @@ Run a single test by name: `pnpm exec vitest run -t "rejects a non-ISO date"` (o
 
 **The post route is deliberately split** (`src/routes/posts/[slug]/`):
 
-- `+page.server.ts` — server-only: validated `meta` + `prev`/`next`, plus the `entries` generator that enumerates slugs for prerendering. Keeps Effect server-side.
-- `+page.ts` — universal: re-resolves the compiled markdown **component** via `import.meta.glob` so it works on both server render and client hydration (the body Component isn't serializable, so it must be reconstructed, not passed through `data`).
+- `+page.server.ts` — server-only: validated `meta` + `prev`/`next`, plus `html` for runtime posts. Keeps Effect server-side.
+- `+page.ts` — universal: for file posts, re-resolves the compiled markdown **component** via `import.meta.glob` so it works on both server render and client hydration (the body Component isn't serializable, so it must be reconstructed, not passed through `data`). Runtime posts skip this and render `data.html`.
 
-**mdsvex pipeline** (`mdsvex.config.js`, wired in `svelte.config.js` via `extensions: [".svelte", ".md"]`):
+**Markdown pipelines.** File posts go through mdsvex (`mdsvex.config.js`, wired in `svelte.config.js` via `extensions: [".svelte", ".md"]`); runtime posts go through unified/remark (`src/lib/server/markdown/render.ts`). Both share Shiki + KaTeX from `src/lib/server/markdown/shared.js`, so output matches:
 
-- Code: Shiki, theme `one-dark-pro`. Languages are **preloaded** in the `LANGS` array — add a language there before using it in a fence, or it falls back to plain text.
-- Math: a custom `rehypeKatex` plugin renders `$inline$` / `$$display$$` at the rehype/HAST stage. This is a workaround — mdsvex 0.12 ships the legacy remark parser, so remark-math's micromark extension never fires. KaTeX output has its `{`/`}` escaped to HTML entities so Svelte doesn't read them as expression delimiters. Touch this carefully.
+- Code: Shiki, theme `one-dark-pro`. Languages are **preloaded** in the `LANGS` array (`shared.js`) — add a language there before using it in a fence, or it falls back to plain text.
+- Math: a custom `rehypeKatex` plugin renders `$inline$` / `$$display$$` at the rehype/HAST stage. This is a workaround — mdsvex 0.12 ships the legacy remark parser, so remark-math's micromark extension never fires. For mdsvex, KaTeX output has its `{`/`}` escaped to HTML entities (`escapeBraces: true`) so Svelte doesn't read them as expression delimiters. Touch this carefully.
 
 **Design tokens** are Tailwind v4 `@theme` declarations in `src/app.css` (colors, type families, animation) — re-theming is a one-file change. `@tailwindcss/typography` is enabled. `Prose.svelte` isolates the `:global()` styling for mdsvex-rendered article HTML.
 
@@ -50,7 +59,7 @@ See `README.md` for the full file tree and the authoring workflow, and `CONTENT.
 
 ## Conventions & gotchas
 
-- **Adding a post**: drop a `.md` in `src/post/` (filename minus `.md` = URL slug), commit, push. No registration step.
+- **Adding a post**: either drop a `.md` in `src/post/` (filename minus `.md` = URL slug), commit, push; or publish it live with `BLOG_PUBLISH_TOKEN=… pnpm blog publish my-post.md`. No registration step.
 - **pnpm only** — CI uses `--frozen-lockfile`; don't introduce an npm/yarn lockfile.
 - **`types.ts` duplicates the schema.** `PostFrontmatter` in `src/lib/types.ts` is hand-kept in sync with the Effect schema in `frontmatter.ts`. When you add a frontmatter field, update **both** (the schema is the source of truth at runtime; the interface is what TS/components see).
 - **CI/CD** (`.github/workflows/ci.yml`): `validate` runs on every push/PR; `deploy` runs only on `main` and ships via the Netlify CLI. Netlify's own Git auto-builds are intentionally disabled so the two don't race — don't re-enable them.

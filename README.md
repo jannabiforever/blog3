@@ -2,7 +2,7 @@
 
 A personal, editorial-style tech blog — systems & engineering, with detours into math and physics. Built from the `design_handoff` reference (Editorial / Violet).
 
-**Stack:** SvelteKit (Svelte 5 runes) · mdsvex (Markdown) · Shiki (code) · KaTeX (math) · `adapter-netlify` · fully prerendered (static).
+**Stack:** SvelteKit (Svelte 5 runes) · mdsvex (Markdown) · Shiki (code) · KaTeX (math) · `adapter-netlify` · prerendered, except post pages and listings (rendered on demand, CDN-cached) · Netlify Blobs for runtime posts.
 
 ---
 
@@ -48,6 +48,25 @@ Supported in the body:
 - **Pull quotes** — Markdown blockquotes (`>`) render as the centered editorial quote.
 
 That's the whole workflow: add a file, commit, push. See [CONTENT.md](CONTENT.md) for where this can go next.
+
+## Publishing at runtime (no rebuild)
+
+Posts can also be published straight to the live site. They are stored in Netlify Blobs and show up on Home, Archive, RSS and their own page immediately; the same frontmatter rules apply and are checked on publish.
+
+**In the browser:** go to [`/write`](https://www.yujungin.com/write), paste your token once (you stay signed in for 30 days), then write in Markdown with the post fields above the body. Preview shows exactly how it will render. Publish/Update saves it live; tick **Draft** to keep it hidden. Posts written here can be edited or deleted from the same page. Posts in `src/post/` are still edited in the repo.
+
+**One-time setup:** generate a secret (`openssl rand -hex 32`) and set it as `BLOG_PUBLISH_TOKEN` in Netlify → Site configuration → Environment variables (functions scope), then redeploy. Without it, or with one under 32 characters, the publishing API is switched off.
+
+From a terminal instead:
+
+```bash
+export BLOG_PUBLISH_TOKEN=…                # the same secret
+pnpm blog publish ~/drafts/my-post.md      # → /posts/my-post (re-run to update)
+pnpm blog publish draft.md --slug my-post  # pick the slug explicitly
+pnpm blog delete my-post
+```
+
+`BLOG_URL=http://localhost:5173` points the CLI at `pnpm dev` (posts then go to a gitignored `.runtime-posts/` folder). Under the hood it's `PUT`/`DELETE /api/posts/<slug>` with `Authorization: Bearer <token>` and the raw Markdown as the body. A slug already used by a file in `src/post/` is refused.
 
 ---
 

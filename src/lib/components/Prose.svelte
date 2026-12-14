@@ -6,7 +6,7 @@
    * @tailwindcss/typography (`prose`) plus the overrides in app.css.
    *
    * The copy button is baked into every code block at highlight time by the
-   * Shiki pipeline (mdsvex.config.js), so it ships in the static HTML. Here we
+   * Shiki pipeline ($lib/server/markdown/shared.js), so it ships in the HTML. Here we
    * only progressively enhance behaviour: one delegated click listener drives
    * the clipboard write. We flag the container as enhanced so the buttons stay
    * when JS is unavailable — a dead button is worse than none.

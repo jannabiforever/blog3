@@ -1,7 +1,9 @@
 import { getAllPosts } from "$lib/server/posts";
+import { postsCacheHeaders } from "$lib/server/cache";
 import { site } from "$lib/config";
 
-export const prerender = true;
+// Rendered on demand (CDN-cached) so posts published at runtime show up.
+export const prerender = false;
 
 function escapeXml(value: string): string {
   return value.replace(
@@ -46,6 +48,6 @@ ${items}
 </rss>`;
 
   return new Response(xml, {
-    headers: { "Content-Type": "application/xml; charset=utf-8" },
+    headers: { ...postsCacheHeaders, "Content-Type": "application/xml; charset=utf-8" },
   });
 }

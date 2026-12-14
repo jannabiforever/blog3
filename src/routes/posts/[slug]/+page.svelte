@@ -60,7 +60,13 @@
       {/if}
 
       <Prose>
-        <Content />
+        {#if Content}
+          <Content />
+        {:else if data.html}
+          <!-- Rendered server-side from the owner's own Markdown (see $lib/server/markdown). -->
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+          {@html data.html}
+        {/if}
       </Prose>
     </article>
   {/key}

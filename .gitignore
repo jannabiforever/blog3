@@ -5,6 +5,8 @@ node_modules
 /.svelte-kit
 /package
 .netlify
+# Runtime posts published against `pnpm dev`
+/.runtime-posts
 
 # Env
 .env

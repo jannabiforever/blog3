@@ -9,11 +9,14 @@ import type { PageLoad } from "./$types";
 const posts = import.meta.glob<PostModule>("/src/post/*.md");
 
 /**
- * Universal load: resolves the compiled markdown component for this slug and
- * merges it with the validated meta/prev/next from the server load. Effect
- * validation stays server-side (see +page.server.ts).
+ * Universal load: for build-time posts, resolves the compiled markdown
+ * component for this slug and merges it with the validated meta/prev/next
+ * from the server load. Runtime posts arrive with their body as `data.html`
+ * and need no component. Effect validation stays server-side.
  */
 export const load: PageLoad = async ({ params, data }) => {
+  if (data.meta.source === "runtime") return { ...data, content: null };
+
   const importer = posts[`/src/post/${params.slug}.md`];
   if (!importer) throw error(404, `Post “${params.slug}” not found`);
 
