@@ -53,7 +53,11 @@ That's the whole workflow: add a file, commit, push. See [CONTENT.md](CONTENT.md
 
 Posts can also be published straight to the live site. They are stored in Netlify Blobs and show up on Home, Archive, RSS and their own page immediately; the same frontmatter rules apply and are checked on publish.
 
+**In the browser:** go to [`/write`](https://www.yujungin.com/write), paste your token once (you stay signed in for 30 days), then write in Markdown with the post fields above the body. Preview shows exactly how it will render. Publish/Update saves it live; tick **Draft** to keep it hidden. Posts written here can be edited or deleted from the same page. Posts in `src/post/` are still edited in the repo.
+
 **One-time setup:** generate a secret (`openssl rand -hex 32`) and set it as `BLOG_PUBLISH_TOKEN` in Netlify → Site configuration → Environment variables (functions scope), then redeploy. Without it, or with one under 32 characters, the publishing API is switched off.
+
+From a terminal instead:
 
 ```bash
 export BLOG_PUBLISH_TOKEN=…                # the same secret

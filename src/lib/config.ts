@@ -8,6 +8,8 @@ export const site = {
   name: "yujungin.com",
   title: "yujungin.com",
   url: "https://www.yujungin.com",
+  /** The author's time zone; the editor uses it to default a new post's date to "today". */
+  timeZone: "Asia/Seoul",
   description:
     "A personal journal by Jungin on software, with frequent detours into math and physics.",
   tagline: "Super - Personal Blog",

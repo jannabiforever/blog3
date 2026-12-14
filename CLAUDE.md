@@ -30,7 +30,9 @@ Run a single test by name: `pnpm exec vitest run -t "rejects a non-ISO date"` (o
 
 It lives under `$lib/server` specifically so **Effect (the validator) never enters the client bundle**.
 
-**Runtime publishing** (`src/routes/api/posts/[slug]/+server.ts`): `PUT` (raw Markdown body) and `DELETE`, gated only by `Authorization: Bearer $BLOG_PUBLISH_TOKEN` (`src/lib/server/auth.ts`, constant-time compare). No accounts. If the env var is unset or under 32 chars the API answers 503. `pnpm blog publish <file.md>` / `pnpm blog delete <slug>` wrap it (`scripts/blog.mjs`).
+**Runtime publishing** (`src/routes/api/posts/[slug]/+server.ts`): `PUT` (raw Markdown body) and `DELETE`, gated only by `Authorization: Bearer $BLOG_PUBLISH_TOKEN` (`src/lib/server/auth.ts`, constant-time compare). No accounts. If the env var is unset or under 32 chars the API answers 503. `pnpm blog publish <file.md>` / `pnpm blog delete <slug>` wrap it (`scripts/blog.mjs`). Shared logic lives in `src/lib/server/publish.ts`.
+
+**Web editor** (`/write`, not linked from the site, `noindex`, `no-store`): sign in by pasting the token once (`/write/login`); the cookie is `<expiry>.<HMAC(token, expiry)>` (`src/lib/server/session.ts`, 30 days, rotating the token signs out). **`src/hooks.server.ts` is the gate** for everything under `/write`: form actions and `+server` handlers don't run layout loads, so never rely on `+layout.server.ts` alone there. `/write/[slug]` edits (`new` = new post) via form fields ↔ Markdown (`src/lib/server/editor.ts`); `/write/preview` renders a live preview. Slugs `new`, `login`, `preview` are reserved.
 
 **Frontmatter is an enforced contract** (`src/lib/server/frontmatter.ts`, Effect Schema). A bad/missing field fails the **build** loudly, naming the file and field — and the same `decodeFrontmatter` is exercised in `frontmatter.test.ts` against every real post, so CI catches it too.
 

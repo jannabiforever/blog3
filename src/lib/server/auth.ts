@@ -16,14 +16,21 @@ export const MIN_TOKEN_LENGTH = 32;
 
 export type AuthResult = "ok" | "unauthorized" | "not-configured";
 
+/** Compare a presented token (e.g. typed into the editor's sign-in form) with the secret. */
+export function checkToken(
+  given: string | null | undefined,
+  expected: string | undefined,
+): AuthResult {
+  if (!expected || expected.length < MIN_TOKEN_LENGTH) return "not-configured";
+  if (!given) return "unauthorized";
+  return timingSafeEqual(digest(given), digest(expected)) ? "ok" : "unauthorized";
+}
+
+/** Check an `Authorization: Bearer <token>` header (the HTTP API / CLI). */
 export function checkBearer(
   authorization: string | null,
   expected: string | undefined,
 ): AuthResult {
-  if (!expected || expected.length < MIN_TOKEN_LENGTH) return "not-configured";
-
   const match = authorization?.match(/^Bearer\s+(\S+)\s*$/i);
-  if (!match) return "unauthorized";
-
-  return timingSafeEqual(digest(match[1]), digest(expected)) ? "ok" : "unauthorized";
+  return checkToken(match?.[1], expected);
 }
