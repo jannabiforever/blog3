@@ -53,9 +53,11 @@ That's the whole workflow: add a file, commit, push. See [CONTENT.md](CONTENT.md
 
 Posts can also be published straight to the live site. They are stored in Netlify Blobs and show up on Home, Archive, RSS and their own page immediately; the same frontmatter rules apply and are checked on publish.
 
-**In the browser:** go to [`/write`](https://www.yujungin.com/write), paste your token once (you stay signed in for 30 days), then write in Markdown with the post fields above the body. Preview shows exactly how it will render. Publish/Update saves it live; tick **Draft** to keep it hidden. Posts written here can be edited or deleted from the same page. Posts in `src/post/` are still edited in the repo.
+**In the browser:** go to [`/write`](https://www.yujungin.com/write) and **Sign in with GitHub** (only the owner's account is let in; pasting the token also works). You stay signed in for 30 days. Then write in Markdown with the post fields above the body. Preview shows exactly how it will render. Publish/Update saves it live; tick **Draft** to keep it hidden. Posts written here can be edited or deleted from the same page. Posts in `src/post/` are still edited in the repo.
 
-**One-time setup:** generate a secret (`openssl rand -hex 32`) and set it as `BLOG_PUBLISH_TOKEN` in Netlify → Site configuration → Environment variables (functions scope), then redeploy. Without it, or with one under 32 characters, the publishing API is switched off.
+**One-time setup:** generate a secret (`openssl rand -hex 32`) and set it as `BLOG_PUBLISH_TOKEN` in Netlify → Site configuration → Environment variables (functions scope), then redeploy. Without it, or with one under 32 characters, the publishing API is switched off. It also signs the editor's session cookie, so you never need to type it if you use GitHub sign-in.
+
+**GitHub sign-in setup (one time):** GitHub → Settings → Developer settings → OAuth Apps → New OAuth App. Homepage URL `https://www.yujungin.com`, Authorization callback URL `https://www.yujungin.com/write/login/github/callback`. Copy the Client ID and generate a client secret, then set them in Netlify as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (functions scope) and redeploy. The allowed account is `site.ownerGithubId` in `src/lib/config.ts`.
 
 From a terminal instead:
 

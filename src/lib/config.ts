@@ -10,6 +10,11 @@ export const site = {
   url: "https://www.yujungin.com",
   /** The author's time zone; the editor uses it to default a new post's date to "today". */
   timeZone: "Asia/Seoul",
+  /**
+   * The only GitHub account allowed into the editor (/write). This is the
+   * numeric user id, not the login, so renaming the account can't break it.
+   */
+  ownerGithubId: 51292893,
   description:
     "A personal journal by Jungin on software, with frequent detours into math and physics.",
   tagline: "Super - Personal Blog",

@@ -1,11 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Cookies } from "@sveltejs/kit";
 
 /**
  * Owner sign-in for the web editor (`/write`), with no accounts.
  *
- * You sign in by typing the publishing token once. The cookie then holds
- * `<expiry>.<HMAC-SHA256(token, expiry)>`: it proves the token was known
- * without storing it, and changing `BLOG_PUBLISH_TOKEN` signs everyone out.
+ * You sign in once, with GitHub or by typing the publishing token. The cookie
+ * then holds `<expiry>.<HMAC-SHA256(BLOG_PUBLISH_TOKEN, expiry)>`: only the
+ * server can mint one, it contains no secret, and changing
+ * `BLOG_PUBLISH_TOKEN` signs everyone out.
  */
 
 export const SESSION_COOKIE = "blog_session";
@@ -32,4 +34,20 @@ export function verifySession(
   const expected = Buffer.from(sign(secret, expiry));
   const given = Buffer.from(mac);
   return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/**
+ * Set the session cookie. `SameSite=Lax`, not Strict: the GitHub sign-in
+ * returns through a cross-site redirect, and a Strict cookie set there isn't
+ * sent on the follow-up request. Every editor write is a POST, which Lax
+ * doesn't send cross-site, and SvelteKit also checks the Origin of form posts.
+ */
+export function setSessionCookie(cookies: Cookies, secret: string, secure: boolean) {
+  cookies.set(SESSION_COOKIE, createSession(secret), {
+    path: "/",
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
+    maxAge: SESSION_DAYS * 24 * 60 * 60,
+  });
 }
