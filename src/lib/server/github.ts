@@ -1,14 +1,24 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * "Sign in with GitHub" for the editor, via a GitHub OAuth app.
+ * "Sign in with GitHub", via a GitHub OAuth app.
  *
- * No scopes are requested: we only read who you are (`GET /user`), check the
- * numeric id against `site.ownerGithubId`, and throw the GitHub token away.
- * Nothing is stored except the editor's own session cookie.
+ * No scopes are requested: we only read who you are (`GET /user`), put the
+ * numeric id and login in our own signed session cookie, and throw the GitHub
+ * token away. Whether you're the owner is decided from the id (see hooks).
  */
 
 export const STATE_COOKIE = "github_oauth_state";
+export const NEXT_COOKIE = "github_oauth_next";
+export const CALLBACK_PATH = "/auth/github/callback";
+
+/** Only same-site paths are allowed as a post-sign-in destination. */
+export function safeNext(next: string | null | undefined, fallback = "/"): string {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
+    return fallback;
+  }
+  return next;
+}
 
 export interface GithubApp {
   clientId: string;
@@ -43,13 +53,13 @@ export function authorizeUrl(app: GithubApp, redirectUri: string, state: string)
   return url.href;
 }
 
-/** Exchange the callback `code` for the GitHub user id it belongs to. */
-export async function githubUserId(
+/** Exchange the callback `code` for the GitHub user it belongs to. */
+export async function githubUser(
   app: GithubApp,
   code: string,
   redirectUri: string,
   fetcher: typeof fetch = fetch,
-): Promise<number> {
+): Promise<{ id: number; login: string }> {
   const tokenRes = await fetcher("https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
@@ -72,9 +82,9 @@ export async function githubUserId(
       "user-agent": "blog-editor",
     },
   });
-  const user = (await userRes.json()) as { id?: unknown };
-  if (!userRes.ok || typeof user.id !== "number") {
+  const user = (await userRes.json()) as { id?: unknown; login?: unknown };
+  if (!userRes.ok || typeof user.id !== "number" || typeof user.login !== "string") {
     throw new Error(`Couldn't read your GitHub account (${userRes.status})`);
   }
-  return user.id;
+  return { id: user.id, login: user.login };
 }

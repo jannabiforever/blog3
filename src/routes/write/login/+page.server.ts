@@ -1,6 +1,7 @@
 import { fail, redirect } from "@sveltejs/kit";
 import { dev } from "$app/environment";
 import { env } from "$env/dynamic/private";
+import { site } from "$lib/config";
 import { checkToken } from "$lib/server/auth";
 import { githubApp } from "$lib/server/github";
 import { setSessionCookie } from "$lib/server/session";
@@ -28,7 +29,8 @@ export const actions: Actions = {
     }
     if (result === "unauthorized") return fail(401, { error: "That token doesn't match." });
 
-    setSessionCookie(cookies, env.BLOG_PUBLISH_TOKEN!, !dev);
+    const owner = { id: site.ownerGithubId, login: site.ownerGithubLogin };
+    setSessionCookie(cookies, env.BLOG_PUBLISH_TOKEN!, owner, !dev);
     redirect(303, "/write");
   },
 };

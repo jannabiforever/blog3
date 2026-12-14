@@ -7,6 +7,6 @@ export const prerender = false;
 export const load: LayoutServerLoad = async ({ locals, url, setHeaders }) => {
   setHeaders({ "cache-control": "private, no-store" });
   // hooks.server.ts is the real gate (it also covers actions); this is a backstop.
-  if (!locals.owner && !url.pathname.startsWith("/write/login")) redirect(303, "/write/login");
+  if (!locals.owner && url.pathname !== "/write/login") redirect(303, "/write/login");
   return { owner: locals.owner };
 };

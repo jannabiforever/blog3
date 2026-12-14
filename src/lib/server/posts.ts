@@ -77,3 +77,18 @@ export async function getRuntimePostHtml(slug: string): Promise<string | null> {
   const { body } = parsePostSource(`runtime post "${slug}"`, raw);
   return renderMarkdown(body);
 }
+
+/**
+ * Whether `slug` is a published post (cheap: no full listing). Used by the
+ * reactions API, which runs on every post view.
+ */
+export async function isPublishedPost(slug: string): Promise<boolean> {
+  if (fileSlugs.has(slug)) return true;
+  const raw = await getRuntimePost(slug);
+  if (raw === null) return false;
+  try {
+    return !parsePostSource(slug, raw).frontmatter.draft;
+  } catch {
+    return false;
+  }
+}

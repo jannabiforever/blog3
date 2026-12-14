@@ -57,7 +57,7 @@ Posts can also be published straight to the live site. They are stored in Netlif
 
 **One-time setup:** generate a secret (`openssl rand -hex 32`) and set it as `BLOG_PUBLISH_TOKEN` in Netlify → Site configuration → Environment variables (functions scope), then redeploy. Without it, or with one under 32 characters, the publishing API is switched off. It also signs the editor's session cookie, so you never need to type it if you use GitHub sign-in.
 
-**GitHub sign-in setup (one time):** GitHub → Settings → Developer settings → OAuth Apps → New OAuth App. Homepage URL `https://www.yujungin.com`, Authorization callback URL `https://www.yujungin.com/write/login/github/callback`. Copy the Client ID and generate a client secret, then set them in Netlify as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (functions scope) and redeploy. The allowed account is `site.ownerGithubId` in `src/lib/config.ts`.
+**GitHub sign-in setup (one time):** GitHub → Settings → Developer settings → OAuth Apps → New OAuth App. Homepage URL `https://www.yujungin.com`, Authorization callback URL `https://www.yujungin.com/auth/github/callback`. Copy the Client ID and generate a client secret, then set them in Netlify as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (functions scope) and redeploy. Anyone can then sign in to react to posts (👍 ❤️ 🎉 🤔 👀 under each post); only `site.ownerGithubId` in `src/lib/config.ts` can use `/write`. Until those two variables are set, the reaction bar and the GitHub button stay hidden.
 
 From a terminal instead:
 

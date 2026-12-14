@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { authorizeUrl, githubApp, githubUserId, statesMatch } from "./github";
+import { authorizeUrl, githubApp, githubUser, safeNext, statesMatch } from "./github";
 
 const app = { clientId: "cid", clientSecret: "secret" };
 const json = (body: unknown, status = 200) =>
@@ -34,18 +34,29 @@ describe("github sign-in helpers", () => {
     expect(statesMatch("abc", null)).toBe(false);
   });
 
-  it("exchanges the code and returns the numeric user id", async () => {
+  it("only allows same-site paths after sign-in", () => {
+    expect(safeNext("/posts/a")).toBe("/posts/a");
+    expect(safeNext("/write", "/x")).toBe("/write");
+    for (const bad of [null, "", "https://evil.test", "//evil.test", "/\\evil.test", "posts"]) {
+      expect(safeNext(bad)).toBe("/");
+    }
+  });
+
+  it("exchanges the code and returns the GitHub user", async () => {
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(json({ access_token: "gho_x" }))
       .mockResolvedValueOnce(json({ id: 51292893, login: "someone" }));
-    await expect(githubUserId(app, "code", "https://x.test/cb", fetcher)).resolves.toBe(51292893);
+    await expect(githubUser(app, "code", "https://x.test/cb", fetcher)).resolves.toEqual({
+      id: 51292893,
+      login: "someone",
+    });
     expect(fetcher.mock.calls[1][1].headers.authorization).toBe("Bearer gho_x");
   });
 
   it("fails when GitHub rejects the code", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(json({ error: "bad_verification_code" }));
-    await expect(githubUserId(app, "code", "https://x.test/cb", fetcher)).rejects.toThrow(
+    await expect(githubUser(app, "code", "https://x.test/cb", fetcher)).rejects.toThrow(
       /bad_verification_code/,
     );
   });

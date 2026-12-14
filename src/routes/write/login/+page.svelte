@@ -21,7 +21,7 @@
   {#if data.github}
     <!-- A plain link: the GitHub hop is a full-page redirect, not a client-side route. -->
     <a
-      href={resolve("/write/login/github")}
+      href="{resolve('/auth/github')}?next=/write"
       data-sveltekit-reload
       class="{pill} mt-8 inline-flex items-center justify-center gap-2.5 bg-ink text-white hover:bg-body"
     >
