@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import matter from "gray-matter";
+import { PROMPT_VERSION, SYSTEM, userPrompt } from "./translate-prompt";
 
 export const sourceHash = (raw: string) =>
   createHash("sha256").update(raw).digest("hex").slice(0, 16);
@@ -17,10 +18,6 @@ export function needsTranslation(
   if (existing.machineSource === undefined) return false; // written by hand: never overwrite
   return existing.machineSource !== sourceHash(raw);
 }
-
-const SYSTEM = `You translate posts on a personal Korean tech blog (physics, math, software, essays) into English.
-
-Write natural English that a native-speaking engineer or physicist would write; keep the author's voice and level of formality. Translate prose only. Leave these exactly as they are: code blocks and inline code, LaTeX math between $ or $$, URLs, image and link targets, HTML tags, and Markdown structure (headings, lists, tables, emphasis). Translate link text and image alt text. Keep English terms the author already wrote in English. Do not add notes, summaries or commentary.`;
 
 const SCHEMA = {
   type: "object",
@@ -48,7 +45,7 @@ export async function translatePost(raw: string, apiKey: string): Promise<string
       messages: [
         {
           role: "user",
-          content: `Translate this post. Return the English title and the English Markdown body.\n\n<title>${String(data.title ?? "")}</title>\n<body>\n${content.trim()}\n</body>`,
+          content: userPrompt(String(data.title ?? ""), content.trim()),
         },
       ],
     })
@@ -64,5 +61,6 @@ export async function translatePost(raw: string, apiKey: string): Promise<string
     title: out.title.trim(),
     machine: true,
     source: sourceHash(raw),
+    prompt: PROMPT_VERSION,
   });
 }

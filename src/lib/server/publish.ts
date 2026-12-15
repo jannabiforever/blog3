@@ -10,6 +10,7 @@ import {
   deleteReactions,
   deleteRuntimePost,
   deleteRuntimeTranslation,
+  deleteTranslationDraft,
   getRuntimePost,
   putRuntimePost,
   putRuntimeTranslation,
@@ -81,6 +82,7 @@ export async function unpublishPost(slug: string): Promise<{ cachePurged: boolea
   if ((await getRuntimePost(slug)) === null) throw new PublishError(404, "No such runtime post");
   await deleteRuntimePost(slug);
   await deleteRuntimeTranslation(slug);
+  await deleteTranslationDraft(slug);
   await deleteReactions(slug);
   return { cachePurged: await purgePostsCache() };
 }
