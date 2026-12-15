@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { authorizeUrl, githubApp, githubUser, safeNext, statesMatch } from "./github";
+import { authOrigin, authorizeUrl, githubApp, githubUser, safeNext, statesMatch } from "./github";
 
 const app = { clientId: "cid", clientSecret: "secret" };
 const json = (body: unknown, status = 200) =>
@@ -24,6 +24,13 @@ describe("github sign-in helpers", () => {
       state: "st",
       scope: "",
     });
+  });
+
+  it("always uses the canonical site origin in production", () => {
+    const site = "https://www.yujungin.com";
+    expect(authOrigin("https://yujungin.com", site, false)).toBe("https://www.yujungin.com");
+    expect(authOrigin("https://www.yujungin.com", site, false)).toBe("https://www.yujungin.com");
+    expect(authOrigin("http://localhost:5173", site, true)).toBe("http://localhost:5173");
   });
 
   it("compares state strictly", () => {

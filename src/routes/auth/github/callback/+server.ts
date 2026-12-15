@@ -4,6 +4,7 @@ import { env } from "$env/dynamic/private";
 import { site } from "$lib/config";
 import { MIN_TOKEN_LENGTH } from "$lib/server/auth";
 import {
+  authOrigin,
   CALLBACK_PATH,
   githubApp,
   githubUser,
@@ -42,7 +43,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 
   let user: { id: number; login: string };
   try {
-    user = await githubUser(app, code, `${url.origin}${CALLBACK_PATH}`);
+    user = await githubUser(app, code, `${authOrigin(url.origin, site.url, dev)}${CALLBACK_PATH}`);
   } catch (e) {
     fail(e instanceof Error ? e.message : "GitHub sign-in failed.");
   }
