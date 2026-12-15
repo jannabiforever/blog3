@@ -11,6 +11,13 @@ const STRINGS = {
     newPost: "새 글",
     diagram:
       "펜로즈 다이어그램 위의 글 지도. 점을 누르면 그 글로 이동하고, 선택한 글을 한 번 더 누르면 열려요. 끌어서 둘러보고, 가장자리를 안쪽으로 끌면 그 너머 우주로 넘어가요.",
+    feynmanDiagram:
+      "파인만 다이어그램 위의 글 지도. 가로줄은 주제, 점은 글이고, 물결선이 글과 그 글의 주제를 이어요. 점을 누르면 선택하고, 한 번 더 누르면 열려요.",
+    view: "보기",
+    penrose: "펜로즈",
+    penroseHint: "시간 순서",
+    feynman: "파인만",
+    feynmanHint: "주제로 이어진 글",
     universe: "우주",
     back: "다이어그램으로 돌아가기",
     prev: "이전 글",
@@ -62,6 +69,13 @@ const STRINGS = {
     newPost: "New post",
     diagram:
       "Posts on a Penrose diagram. Click a dot to move to it, click the selected one again to open it. Drag to look around; drag an edge inward to cross into the universe beyond it.",
+    feynmanDiagram:
+      "Posts on a Feynman diagram. Each line is a topic, each dot a post, and wavy lines join a post to its topics. Click a dot to select it, click it again to open it.",
+    view: "View",
+    penrose: "Penrose",
+    penroseHint: "Order in time",
+    feynman: "Feynman",
+    feynmanHint: "Posts joined by topic",
     universe: "universe",
     back: "Back to the diagram",
     prev: "Previous",

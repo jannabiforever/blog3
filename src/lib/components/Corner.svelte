@@ -1,28 +1,94 @@
 <script lang="ts">
-  // The home page's only chrome: language on the left, socials on the right.
+  // The home page's only chrome: language and the view of the posts on the left, socials on
+  // the right. On a phone the views open in a dialog instead of sitting under the language.
   import { i18n, setLang, t, type Lang } from "$lib/i18n.svelte";
   import { site } from "$lib/config";
+  import { VIEWS, setView, view, type View } from "$lib/view.svelte";
 
   const langs: Lang[] = ["en", "ko"];
+  const hint = (v: View) => t(v === "penrose" ? "penroseHint" : "feynmanHint");
+
+  let dialog: HTMLDialogElement;
+
+  function pick(v: View) {
+    setView(v);
+    dialog?.close();
+  }
 </script>
 
-<div
-  role="group"
-  aria-label={t("language")}
-  class="fixed top-4.5 left-5 z-10 flex items-center gap-0.5 text-[12px] font-medium tracking-[0.1em] text-faint"
->
-  {#each langs as l, i (l)}
-    {#if i > 0}<span aria-hidden="true">/</span>{/if}
-    <button
-      type="button"
-      aria-pressed={i18n.lang === l}
-      onclick={() => setLang(l)}
-      class="px-1.5 py-2.5 uppercase transition-colors hover:text-ink aria-pressed:text-accent"
+<div class="fixed top-4.5 left-5 z-10 text-[12px] font-medium text-faint">
+  <div role="group" aria-label={t("language")} class="flex items-center gap-0.5 tracking-widest">
+    {#each langs as l, i (l)}
+      {#if i > 0}<span aria-hidden="true">/</span>{/if}
+      <button
+        type="button"
+        aria-pressed={i18n.lang === l}
+        onclick={() => setLang(l)}
+        class="px-1.5 py-2.5 uppercase transition-colors hover:text-ink aria-pressed:text-accent"
+      >
+        {l}
+      </button>
+    {/each}
+  </div>
+
+  <ul aria-label={t("view")} class="mt-1 hidden flex-col sm:flex">
+    {#each VIEWS as v (v)}
+      <li>
+        <button
+          type="button"
+          aria-pressed={view.current === v}
+          onclick={() => setView(v)}
+          class="group flex items-baseline gap-2 px-1.5 py-1.5 text-left transition-colors hover:text-ink aria-pressed:text-accent"
+        >
+          {t(v)}
+          <span class="text-[11px] font-normal text-faint-3 group-hover:text-faint">{hint(v)}</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+
+  <button
+    type="button"
+    aria-haspopup="dialog"
+    onclick={() => dialog.showModal()}
+    class="flex items-center gap-1.5 px-1.5 py-1.5 text-accent sm:hidden"
+  >
+    <span class="sr-only">{t("view")}:</span>
+    {t(view.current)}
+    <svg
+      width="9"
+      height="9"
+      viewBox="0 0 10 10"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.4"><path d="M2 3.5l3 3 3-3" /></svg
     >
-      {l}
-    </button>
-  {/each}
+  </button>
 </div>
+
+<dialog
+  bind:this={dialog}
+  aria-label={t("view")}
+  onclick={(e) => e.target === dialog && dialog.close()}
+  class="m-auto w-[min(20rem,calc(100vw-3rem))] rounded-xl border border-hair bg-bg/95 p-2 text-ink backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
+>
+  <ul>
+    {#each VIEWS as v (v)}
+      <li>
+        <button
+          type="button"
+          aria-pressed={view.current === v}
+          onclick={() => pick(v)}
+          class="flex w-full flex-col items-start gap-0.5 rounded-lg px-4 py-3 text-left text-[15px] transition-colors hover:bg-surface aria-pressed:text-accent"
+        >
+          {t(v)}
+          <span class="text-[12px] text-faint">{hint(v)}</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+</dialog>
 
 <nav aria-label="Social" class="fixed top-4.5 right-5 z-10 flex items-center gap-0.5">
   <a
