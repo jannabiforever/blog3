@@ -31,6 +31,8 @@ export interface ParsedTranslation {
   title: string;
   body: string;
   readTime: string;
+  /** Hash of the Korean source, set only on machine translations. */
+  machineSource?: string;
 }
 
 export function parseTranslationSource(where: string, raw: string): ParsedTranslation {
@@ -38,14 +40,19 @@ export function parseTranslationSource(where: string, raw: string): ParsedTransl
     throw new Error(`Missing frontmatter in ${where}: the translation must start with a --- block`);
   }
   const parsed = matter(raw, {});
-  let title: string;
+  let decoded: ReturnType<typeof decodeTranslation>;
   try {
-    title = decodeTranslation(parsed.data).title;
+    decoded = decodeTranslation(parsed.data);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`Invalid frontmatter in ${where}:\n${detail}`, { cause: error });
   }
-  return { title, body: parsed.content, readTime: estimateReadTime(raw) };
+  return {
+    title: decoded.title,
+    body: parsed.content,
+    readTime: estimateReadTime(raw),
+    machineSource: decoded.machine ? (decoded.source ?? "") : undefined,
+  };
 }
 
 export function parsePostSource(where: string, raw: string): ParsedPost {

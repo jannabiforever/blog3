@@ -1,6 +1,7 @@
 import { error, json } from "@sveltejs/kit";
 import { env } from "$env/dynamic/private";
 import { checkBearer } from "$lib/server/auth";
+import { requestTranslation } from "$lib/server/auto-translate";
 import { MAX_POST_BYTES, PublishError, publishPost, unpublishPost } from "$lib/server/publish";
 import type { RequestHandler } from "./$types";
 
@@ -28,6 +29,7 @@ export const PUT: RequestHandler = async ({ params, request, url }) => {
   }
   const raw = await request.text();
   const result = await run(() => publishPost(params.slug, raw));
+  await requestTranslation(params.slug, url.origin);
 
   return json(
     {

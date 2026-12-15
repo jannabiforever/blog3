@@ -227,6 +227,8 @@
     {/each}
     {#if ed === "en" && !fields.titleEn && !fields.bodyEn}
       <span class="ml-2 tracking-normal text-faint-3">{t("wEnHint")}</span>
+    {:else if ed === "en" && data.machineEn}
+      <span class="ml-2 tracking-normal text-faint-3">{t("wEnMachine")}</span>
     {/if}
   </div>
 
