@@ -11,7 +11,7 @@ const body = (raw: string) => matter(raw, {}).content.trim();
 
 /**
  * Machine translations next to what the English version is now, for tuning the translation
- * prompt from the author's edits (docs/translation-review.md). Only published posts are
+ * prompt from the author's edits. Only published posts are
  * listed, and everything here is already public except the untouched machine drafts.
  *
  * status: "edited" (the author rewrote it: the useful case), "untouched" (still the machine

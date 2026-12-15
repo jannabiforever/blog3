@@ -1,5 +1,6 @@
 // The system prompt for machine translation, kept on its own so it can be tuned from the
-// author's edits (see docs/translation-review.md) without touching the plumbing.
+// author's edits (machine drafts vs their hand-edited English, /api/translation-review)
+// without touching the plumbing.
 // Bump PROMPT_VERSION with every change: machine drafts record which version made them.
 // Kept free of SvelteKit aliases: the Netlify background function imports it.
 
