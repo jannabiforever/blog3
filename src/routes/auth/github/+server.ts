@@ -20,10 +20,9 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
   const app = githubApp(env);
   if (!app) error(503, "Sign in with GitHub isn't set up on this site");
 
-  // Start on the canonical host, so the state cookie is set on the same host
-  // GitHub will send the browser back to.
+  // Never bounce between hosts here: Netlify already redirects www → the
+  // primary domain, and a second redirect the other way loops forever.
   const origin = authOrigin(url.origin, site.url, dev);
-  if (url.origin !== origin) redirect(302, `${origin}${url.pathname}${url.search}`);
 
   // Lax so they survive the top-level redirect back from github.com.
   const opts = {

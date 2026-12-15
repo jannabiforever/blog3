@@ -27,9 +27,9 @@ describe("github sign-in helpers", () => {
   });
 
   it("always uses the canonical site origin in production", () => {
-    const site = "https://www.yujungin.com";
-    expect(authOrigin("https://yujungin.com", site, false)).toBe("https://www.yujungin.com");
-    expect(authOrigin("https://www.yujungin.com", site, false)).toBe("https://www.yujungin.com");
+    const site = "https://yujungin.com";
+    expect(authOrigin("https://www.yujungin.com", site, false)).toBe("https://yujungin.com");
+    expect(authOrigin("https://yujungin.com", site, false)).toBe("https://yujungin.com");
     expect(authOrigin("http://localhost:5173", site, true)).toBe("http://localhost:5173");
   });
 

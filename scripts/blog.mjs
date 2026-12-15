@@ -17,7 +17,7 @@ function usage(message) {
 
 const token = process.env.BLOG_PUBLISH_TOKEN;
 if (!token) usage("set BLOG_PUBLISH_TOKEN");
-const origin = (process.env.BLOG_URL ?? "https://www.yujungin.com").replace(/\/$/, "");
+const origin = (process.env.BLOG_URL ?? "https://yujungin.com").replace(/\/$/, "");
 
 async function call(method, slug, body) {
   const res = await fetch(`${origin}/api/posts/${encodeURIComponent(slug)}`, {
