@@ -1,7 +1,7 @@
 /* eslint-disable-next-line @typescript-eslint/ban-ts-comment */
 // @ts-nocheck -- canvas drawing code, kept untyped like the Penrose engine.
 //
-// The Feynman view of the home page, drawn as if in pencil on the night sky. Each universe is a
+// The Feynman view of the home page, drawn in pencil on recycled paper. Each universe is a
 // particle line running forward in time; each post is a vertex joined to its universes' lines by
 // wavy propagators (see layout.ts). When the view appears it is written onto the canvas: the
 // lines run forward in time and every propagator is drawn out from its line as the pencil
@@ -13,8 +13,9 @@
 import { layout } from "./layout";
 
 const FONT = '"Pretendard", system-ui, sans-serif';
-const GRAPHITE = "222,216,206";
-const ORANGE = "255,154,77";
+const GRAPHITE = "48,46,52";
+// a red pencil marks the selected post
+const RED = "190,70,40";
 const LINES = 4;
 // px, for the pencil's own unsteadiness
 const WOBBLE = 0.55;
@@ -22,6 +23,8 @@ const WOBBLE = 0.55;
 /**
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
+ * @param {HTMLCanvasElement} o.paper drawn once per size, under the canvas
+ * @param {number} [o.delay] seconds before the pencil starts (the paper is laid down first)
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
  * @param {{ slug: string, title: string, titleEn?: string, date: string, lines: number[] }[]} o.posts oldest first; lines are 0..3
  * @param {(lang: "ko" | "en") => string[]} o.names the universe lines' names
@@ -71,7 +74,8 @@ export function createFeynman(o) {
 
   // --- time -----------------------------------------------------------------------
   const t0 = performance.now();
-  const clock = () => (reduce ? 1e6 : (performance.now() - t0) / 1000);
+  const delay = o.delay ?? 0;
+  const clock = () => (reduce ? 1e6 : (performance.now() - t0) / 1000 - delay);
   let selBorn = -1e6;
 
   // --- geometry -------------------------------------------------------------------
@@ -93,6 +97,7 @@ export function createFeynman(o) {
     }
     cv.style.width = `${W}px`;
     cv.style.height = `${H}px`;
+    paintPaper();
     portrait = H > W * 1.1;
     const n = N + 1;
     if (portrait) {
@@ -441,10 +446,10 @@ export function createFeynman(o) {
       ink.clip();
       ink.textBaseline = "top";
       ink.font = TITLE;
-      ink.fillStyle = sel ? "rgba(243,236,226,.96)" : "rgba(222,216,206,.62)";
+      ink.fillStyle = sel ? "rgba(26,24,30,.95)" : "rgba(48,46,52,.74)";
       b.rows.forEach((r, k) => ink.fillText(r, b.x, b.y + k * 17));
       ink.font = DATE;
-      ink.fillStyle = sel ? `rgba(${ORANGE},.85)` : "rgba(200,195,215,.42)";
+      ink.fillStyle = sel ? `rgba(${RED},.9)` : "rgba(70,66,70,.55)";
       ink.fillText(posts[b.i].date, b.x, b.y + b.rows.length * 17);
       ink.restore();
     }
@@ -464,10 +469,117 @@ export function createFeynman(o) {
       ink.beginPath();
       ink.rect(bx - 2, by - 10, (w + 4) * f, 20);
       ink.clip();
-      ink.fillStyle = "rgba(200,195,215,.55)";
+      ink.fillStyle = "rgba(60,56,62,.7)";
       ink.fillText(names[k], bx, by);
       ink.restore();
     }
+  }
+
+  // --- recycled paper ---------------------------------------------------------------
+  // A warm grey sheet, blotchy where the pulp settled unevenly, with fine grain, dark specks and
+  // short fibres left over from what it was made of. Seeded, so a resize gives the same sheet.
+  function paintPaper() {
+    const pc = o.paper;
+    pc.width = cv.width;
+    pc.height = cv.height;
+    pc.style.width = `${W}px`;
+    pc.style.height = `${H}px`;
+    const p = pc.getContext("2d");
+    const R = rng(1987);
+    p.setTransform(d, 0, 0, d, 0, 0);
+    p.fillStyle = "#e6e0d2";
+    p.fillRect(0, 0, W, H);
+    // blotches: a few octaves of noise, each blown up and smoothed
+    for (const [cells, a] of [
+      [14, 0.06],
+      [48, 0.05],
+      [160, 0.05],
+    ]) {
+      const nw = cells;
+      const nh = Math.max(2, Math.round((cells * H) / W));
+      const n = document.createElement("canvas");
+      n.width = nw;
+      n.height = nh;
+      const nx = n.getContext("2d");
+      const im = nx.createImageData(nw, nh);
+      for (let i = 0; i < im.data.length; i += 4) {
+        const dark = R() < 0.5;
+        im.data[i] = dark ? 90 : 255;
+        im.data[i + 1] = dark ? 82 : 252;
+        im.data[i + 2] = dark ? 70 : 240;
+        im.data[i + 3] = Math.round(R() * 255);
+      }
+      nx.putImageData(im, 0, 0);
+      p.globalAlpha = a;
+      p.imageSmoothingEnabled = true;
+      p.drawImage(n, 0, 0, W, H);
+    }
+    p.globalAlpha = 1;
+    // grain, one per device pixel
+    const g = document.createElement("canvas");
+    g.width = g.height = 160;
+    const gx = g.getContext("2d");
+    const gi = gx.createImageData(160, 160);
+    for (let i = 0; i < gi.data.length; i += 4) {
+      const v = R() < 0.5 ? 60 : 255;
+      gi.data[i] = gi.data[i + 1] = gi.data[i + 2] = v;
+      gi.data[i + 3] = Math.round(R() * 34);
+    }
+    gx.putImageData(gi, 0, 0);
+    const pat = p.createPattern(g, "repeat");
+    pat.setTransform(new DOMMatrix().scale(1 / d));
+    p.fillStyle = pat;
+    p.fillRect(0, 0, W, H);
+    // specks
+    const specks = Math.round((W * H) / 1800);
+    for (let i = 0; i < specks; i++) {
+      const tone = R();
+      p.fillStyle =
+        tone < 0.7 ? `rgba(70,62,54,${0.12 + R() * 0.35})` : `rgba(120,96,70,${0.1 + R() * 0.25})`;
+      p.beginPath();
+      p.arc(R() * W, R() * H, 0.25 + R() * R() * 1.1, 0, 6.283);
+      p.fill();
+    }
+    // fibres: short bent strands, mostly grey-brown, a few faded blue or red
+    const fibres = Math.round((W * H) / 5200);
+    p.lineCap = "round";
+    for (let i = 0; i < fibres; i++) {
+      const x = R() * W;
+      const y = R() * H;
+      const a = R() * 6.283;
+      const L = 3 + R() * 11;
+      const bend = (R() - 0.5) * 6;
+      const c = R();
+      p.strokeStyle =
+        c < 0.82
+          ? `rgba(96,86,74,${0.1 + R() * 0.2})`
+          : c < 0.92
+            ? `rgba(70,96,150,${0.12 + R() * 0.18})`
+            : `rgba(160,80,70,${0.1 + R() * 0.16})`;
+      p.lineWidth = 0.35 + R() * 0.5;
+      p.beginPath();
+      p.moveTo(x, y);
+      p.quadraticCurveTo(
+        x + Math.cos(a) * L * 0.5 - Math.sin(a) * bend,
+        y + Math.sin(a) * L * 0.5 + Math.cos(a) * bend,
+        x + Math.cos(a) * L,
+        y + Math.sin(a) * L,
+      );
+      p.stroke();
+    }
+    // a faint darkening toward the edges, as a sheet under a lamp
+    const v = p.createRadialGradient(
+      W / 2,
+      H / 2,
+      Math.min(W, H) * 0.3,
+      W / 2,
+      H / 2,
+      Math.hypot(W, H) * 0.62,
+    );
+    v.addColorStop(0, "rgba(60,50,40,0)");
+    v.addColorStop(1, "rgba(60,50,40,.13)");
+    p.fillStyle = v;
+    p.fillRect(0, 0, W, H);
   }
 
   // --- painting -------------------------------------------------------------------
@@ -500,7 +612,7 @@ export function createFeynman(o) {
     for (const m of marks) {
       if (T < m.at) continue;
       const sel = m.post === cur && m.post !== undefined;
-      ink.fillStyle = sel ? `rgba(${ORANGE},.95)` : `rgba(${GRAPHITE},.8)`;
+      ink.fillStyle = sel ? `rgba(${RED},.95)` : `rgba(${GRAPHITE},.8)`;
       ink.beginPath();
       ink.arc(m.c[0], m.c[1], m.r, 0, 6.283);
       ink.fill();
@@ -511,7 +623,7 @@ export function createFeynman(o) {
       const from = Math.max(v.done, selBorn);
       drawStroke(
         stroke(loop(c, 11, 7 + cur), 5 + cur, from, from + 0.3, {
-          color: ORANGE,
+          color: RED,
           width: 1.3,
           alpha: 0.8,
         }),
@@ -690,6 +802,7 @@ export function createFeynman(o) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       inkCv.width = inkCv.height = 0;
+      o.paper.width = o.paper.height = 0;
       stage.removeEventListener("pointerdown", onDown);
       stage.removeEventListener("pointermove", onMove);
       stage.removeEventListener("pointerup", onUp);

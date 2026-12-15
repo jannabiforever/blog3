@@ -18,6 +18,9 @@
   }: { posts: Post[]; select?: string | null; onOpen: (slug: string) => void } = $props();
 
   let canvas: HTMLCanvasElement;
+  let paper: HTMLCanvasElement;
+  // the sheet is laid over the sky first, then the pencil starts
+  let laid = $state(false);
   let stage: HTMLDivElement;
   let engine: ReturnType<typeof createFeynman> | null = null;
   let liveText = $state("");
@@ -26,6 +29,8 @@
     const e = untrack(() =>
       createFeynman({
         canvas,
+        paper,
+        delay: 0.35,
         stage,
         // oldest first: time runs forward along the lines
         posts: [...posts].reverse().map((p) => ({
@@ -43,6 +48,7 @@
       }),
     );
     engine = e;
+    requestAnimationFrame(() => (laid = true));
     stage.focus({ preventScroll: true });
     return () => {
       e.destroy();
@@ -64,6 +70,12 @@
   aria-label={t("feynmanDiagram")}
   class="relative h-full w-full touch-none outline-none"
 >
-  <canvas bind:this={canvas} class="block"></canvas>
+  <canvas
+    bind:this={paper}
+    class="absolute inset-0 transition-opacity duration-350 ease-out {laid
+      ? 'opacity-100'
+      : 'opacity-0'}"
+  ></canvas>
+  <canvas bind:this={canvas} class="relative block"></canvas>
 </div>
 <p class="sr-only" aria-live="polite">{liveText}</p>

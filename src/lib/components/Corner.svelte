@@ -10,13 +10,20 @@
 
   let dialog: HTMLDialogElement;
 
+  // the Feynman view is drawn on paper, where the night palette's light text would vanish
+  const ink = $derived(
+    view.current === "feynman"
+      ? "--color-faint: rgba(56,52,58,.62); --color-faint-3: rgba(56,52,58,.45); --color-ink: #1c1a1f; --color-accent: #be4628;"
+      : "",
+  );
+
   function pick(v: View) {
     setView(v);
     dialog?.close();
   }
 </script>
 
-<div class="fixed top-4.5 left-5 z-10 text-[12px] font-medium text-faint">
+<div class="fixed top-4.5 left-5 z-10 text-[12px] font-medium text-faint" style={ink}>
   <div role="group" aria-label={t("language")} class="flex items-center gap-0.5 tracking-widest">
     {#each langs as l, i (l)}
       {#if i > 0}<span aria-hidden="true">/</span>{/if}
@@ -90,7 +97,7 @@
   </ul>
 </dialog>
 
-<nav aria-label="Social" class="fixed top-4.5 right-5 z-10 flex items-center gap-0.5">
+<nav aria-label="Social" class="fixed top-4.5 right-5 z-10 flex items-center gap-0.5" style={ink}>
   <a
     href={site.social.github}
     rel="me external noopener"
