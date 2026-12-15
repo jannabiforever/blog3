@@ -29,19 +29,22 @@ const FONT = '"Pretendard", system-ui, sans-serif';
  * @param {HTMLCanvasElement} o.canvas
  * @param {string} o.title the site name, written on Main
  * @param {{ slug: string, title: string, date: string, universe: number }[]} o.posts universe is 1..4
- * @param {(lang: "ko" | "en") => { names: string[], copyright: string, newPost: string, label: string }} o.strings
+ * @param {(lang: "ko" | "en") => { names: string[], copyright: string, newPost: string, signIn: string, label: string }} o.strings
  * @param {"ko" | "en"} o.lang
- * @param {boolean} o.owner
+ * @param {null | "guest" | "user" | "owner"} o.me who is looking (null until known)
  * @param {string | null} o.select slug to start on (falling back out of its event)
  * @param {(slug: string) => void} o.onOpen
  * @param {() => void} o.onWrite
+ * @param {() => void} o.onSignIn
  * @param {(text: string) => void} o.onLive
  */
 export function createPenrose(o) {
   const cv = o.canvas;
   const ctx = cv.getContext("2d");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let owner = o.owner;
+  let me = o.me;
+  // the one line under the copyright: write for the owner, sign in for a guest
+  const action = () => (me === "owner" ? `+ ${S.newPost}` : me === "guest" ? S.signIn : null);
   let S = o.strings(o.lang);
 
   // events per universe, oldest first
@@ -613,7 +616,8 @@ export function createPenrose(o) {
     g.font = `650 ${fs}px ${FONT}`;
     g.letterSpacing = "-0.02em";
     const w = Math.ceil(g.measureText(o.title).width) + pad * 2;
-    const h = Math.ceil(fs * 1.9) + pad * 2 + (owner ? 34 : 0);
+    const act = action();
+    const h = Math.ceil(fs * 1.9) + pad * 2 + (act ? 34 : 0);
     c.width = w * d;
     c.height = h * d;
     g.setTransform(d, 0, 0, d, 0, 0);
@@ -631,11 +635,13 @@ export function createPenrose(o) {
     g.fillStyle = "rgba(200,195,215,.45)";
     g.fillText(S.copyright, w / 2, pad + fs * 1.35 + 8);
     const ny = pad + fs * 1.35 + 8 + 30;
-    if (owner) {
+    let aw = 0;
+    if (act) {
       g.font = `500 13px ${FONT}`;
       g.letterSpacing = ".06em";
       g.fillStyle = "rgba(255,180,122,.85)";
-      g.fillText(`+ ${S.newPost}`, w / 2, ny);
+      g.fillText(act, w / 2, ny);
+      aw = g.measureText(act).width;
     }
     const NX = 36;
     const NY = 8;
@@ -646,7 +652,10 @@ export function createPenrose(o) {
       const v = Math.tan(T + X);
       return { t: ((u + v) / 2) * sc, x: ((v - u) / 2) * sc };
     };
-    homeMesh = { NX, NY, d, tex: c, v: [], nw: owner ? toEvent(0, -(ny + top) / k) : null };
+    // a few hit points across the line so its whole width is tappable
+    const at = [];
+    if (act) for (let i = -1; i <= 1; i += 0.5) at.push(toEvent((i * aw) / 2 / k, -(ny + top) / k));
+    homeMesh = { NX, NY, d, tex: c, v: [], at };
     for (let j = 0; j <= NY; j++)
       for (let i = 0; i <= NX; i++) {
         const sx = (i / NX) * w;
@@ -665,7 +674,7 @@ export function createPenrose(o) {
       homeMesh.v.map((q) => px(...map(q.t, q.x))),
       null,
     );
-    if (homeMesh.nw) hits.push([...px(...map(homeMesh.nw.t, homeMesh.nw.x)), "new"]);
+    for (const a of homeMesh.at) hits.push([...px(...map(a.t, a.x)), "act"]);
     ctx.restore();
   }
 
@@ -1005,7 +1014,7 @@ export function createPenrose(o) {
       const edge = labelHit(e);
       const best = hitAt(e);
       if (edge) warpStart(edge);
-      else if (best === "new") o.onWrite();
+      else if (best === "act") (me === "owner" ? o.onWrite : o.onSignIn)();
       else if (best !== null) {
         if (best === cur) openPost();
         else go(best);
@@ -1044,7 +1053,7 @@ export function createPenrose(o) {
           ArrowRight: () => warpStart("U"),
           Escape: () => homeDir && warpStart(homeDir),
           Enter: () => openPost(),
-          n: () => owner && o.onWrite(),
+          n: () => me === "owner" && o.onWrite(),
         };
     const fn = keys[e.key];
     if (fn) {
@@ -1094,9 +1103,9 @@ export function createPenrose(o) {
       live();
       kick();
     },
-    setOwner(b) {
-      if (owner === b) return;
-      owner = b;
+    setMe(m) {
+      if (me === m) return;
+      me = m;
       buildHome();
       kick();
     },

@@ -19,6 +19,7 @@
     names: [lang === "ko" ? "메인" : "Main", ...UNIVERSES.map((u) => u[lang])],
     copyright: lang === "ko" ? "© 2026 유정인" : "© 2026 Jungin Yu",
     newPost: lang === "ko" ? "새 글" : "New post",
+    signIn: lang === "ko" ? "GitHub로 계속" : "Continue with GitHub",
     label: lang === "ko" ? "우주" : "universe",
   });
 
@@ -36,7 +37,7 @@
         })),
         strings,
         lang: untrack(() => i18n.lang),
-        owner: false,
+        me: null,
         select,
         onOpen: (slug: string) => {
           // coming back lands inside this post's universe, climbing out of its event
@@ -45,16 +46,19 @@
           goto(resolve("/posts/[slug]", { slug }));
         },
         onWrite: () => goto(resolve("/write/[slug]", { slug: "new" })),
+        // a full page load: the OAuth round trip leaves the app and comes back to Main
+        onSignIn: () =>
+          location.assign(`${resolve("/auth/github")}?next=${encodeURIComponent("/")}`),
         onLive: (text: string) => (liveText = text),
       }),
     );
     engine = e;
     stage.focus({ preventScroll: true });
 
-    // the page is CDN-cached for everyone, so whether you're the owner is asked separately
+    // the page is CDN-cached for everyone, so who is looking is asked separately
     fetch(resolve("/api/me"))
       .then((r) => (r.ok ? r.json() : null))
-      .then((me) => e.setOwner(Boolean(me?.owner)))
+      .then((me) => me && e.setMe(me.owner ? "owner" : me.login ? "user" : "guest"))
       .catch(() => {});
 
     return () => {
