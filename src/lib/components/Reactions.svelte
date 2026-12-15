@@ -80,10 +80,7 @@
 </script>
 
 {#if data?.enabled}
-  <section aria-labelledby="react-heading" class="mt-22">
-    <h2 id="react-heading" class="mb-3.5 text-[13px] font-medium tracking-[0.08em] text-muted-2">
-      {t("reactHeading")}
-    </h2>
+  <section aria-label="Reactions" class="mt-22">
     <div class="flex flex-wrap gap-2">
       {#each Object.entries(data.counts) as [emoji, count] (emoji)}
         {@const mine = data.mine.includes(emoji)}
