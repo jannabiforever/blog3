@@ -95,7 +95,7 @@ src/
    ├─ +page.svelte/.server  Home (masthead · featured · latest)
    ├─ archive/+page.*       year-grouped index
    ├─ posts/[slug]/         +page.server (meta/prev/next, entries) + +page.ts (md component)
-   ├─ about/  subscribe/    stubs
+   ├─ subscribe/            stub
    ├─ rss.xml/+server.ts    RSS feed
    └─ +error.svelte         404 / error
 ```
