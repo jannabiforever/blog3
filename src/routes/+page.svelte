@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { categoriesOf } from "$lib/universes";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { site } from "$lib/config";
@@ -33,7 +34,7 @@
     {#each data.posts as post (post.slug)}
       <li>
         <a href={resolve("/posts/[slug]", { slug: post.slug })}>{post.title}</a>
-        <span>{post.category} · {post.date}</span>
+        <span>{categoriesOf(post.category).join(", ")} · {post.date}</span>
       </li>
     {/each}
   </ul>

@@ -79,3 +79,21 @@ describe.runIf(Object.keys(posts).length > 0)("post frontmatter", () => {
     }
   });
 });
+
+describe("several tags", () => {
+  it("accepts a list of categories", () => {
+    const fm = decodeFrontmatter({
+      title: "t",
+      date: "2026-12-15",
+      category: ["물리", "수학"],
+      excerpt: "t",
+    });
+    expect(fm.category).toEqual(["물리", "수학"]);
+  });
+
+  it("rejects an empty list", () => {
+    expect(() =>
+      decodeFrontmatter({ title: "t", date: "2026-12-15", category: [], excerpt: "t" }),
+    ).toThrow();
+  });
+});

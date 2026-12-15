@@ -1,3 +1,4 @@
+import { categoriesOf } from "$lib/universes";
 import { getAllPosts } from "$lib/server/posts";
 import { postsCacheHeaders } from "$lib/server/cache";
 import { site } from "$lib/config";
@@ -27,8 +28,12 @@ export async function GET() {
 			<title>${escapeXml(p.title)}</title>
 			<link>${site.url}/posts/${p.slug}</link>
 			<guid>${site.url}/posts/${p.slug}</guid>
-			<category>${escapeXml(p.category)}</category>
-			<pubDate>${new Date(`${p.date}T00:00:00Z`).toUTCString()}</pubDate>
+${categoriesOf(p.category)
+  .map(
+    (c) => `			<category>${escapeXml(c)}</category>
+`,
+  )
+  .join("")}			<pubDate>${new Date(`${p.date}T00:00:00Z`).toUTCString()}</pubDate>
 			<description>${escapeXml(p.excerpt)}</description>
 		</item>`,
     )

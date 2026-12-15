@@ -33,6 +33,19 @@ export const UNIVERSES: readonly Universe[] = [
 
 export type UniverseKey = Universe["key"];
 
+/** A post's tags, whether its frontmatter gave one or several. */
+export const categoriesOf = (category: string | readonly string[]): string[] =>
+  (typeof category === "string" ? [category] : [...category]).map((c) => c.trim()).filter(Boolean);
+
+/** Every universe a post belongs to, in tag order, without repeats. */
+export const universesOf = (category: string | readonly string[]): Universe[] => [
+  ...new Set(categoriesOf(category).map(universeOf)),
+];
+
+/** The post's home universe: its first tag's. */
+export const homeUniverseOf = (category: string | readonly string[]): Universe =>
+  universeOf(categoriesOf(category)[0] ?? "");
+
 export function universeOf(category: string): Universe {
   const c = category.trim().toLowerCase();
   return UNIVERSES.find((u) => u.aliases.includes(c)) ?? UNIVERSES[UNIVERSES.length - 1];

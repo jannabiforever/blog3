@@ -5,7 +5,7 @@
   import { resolve } from "$app/paths";
   import Prose from "$lib/components/Prose.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
-  import { UNIVERSES, universeOf } from "$lib/universes";
+  import { UNIVERSES, universesOf } from "$lib/universes";
   import type { ActionData, PageData } from "./$types";
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -35,7 +35,15 @@
   const body = () => (ed === "en" ? bodyEnEl : bodyKo);
 
   const saved = $derived(page.url.searchParams.has("saved") && !dirty && !form?.error);
-  const chosen = $derived(universeOf(fields.category).key);
+  const chosen = $derived(universesOf(fields.category.split(",")).map((u) => u.key));
+  // toggles a universe tag; a post keeps at least one
+  function toggle(u: (typeof UNIVERSES)[number]) {
+    const on = chosen.includes(u.key);
+    if (on && chosen.length === 1) return;
+    const next = on ? chosen.filter((k) => k !== u.key) : [...chosen, u.key];
+    fields.category = next.map((k) => UNIVERSES.find((x) => x.key === k)!.ko).join(", ");
+    dirty = true;
+  }
   const info = $derived.by(() => {
     const text = fields[bkey];
     const chars = text.replace(/\s/g, "").length;
@@ -271,12 +279,9 @@
     {#each UNIVERSES as u (u.key)}
       <button
         type="button"
-        aria-pressed={chosen === u.key}
-        onclick={() => {
-          fields.category = u.ko;
-          dirty = true;
-        }}
-        class="{chip} {chosen === u.key
+        aria-pressed={chosen.includes(u.key)}
+        onclick={() => toggle(u)}
+        class="{chip} {chosen.includes(u.key)
           ? 'border-accent/70 bg-accent/8 text-accent-soft'
           : 'border-subscribe-border text-secondary-3 hover:border-accent-soft/45'}"
       >

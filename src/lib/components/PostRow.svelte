@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { categoriesOf } from "$lib/universes";
   import type { PostMeta } from "$lib/types";
   import { resolve } from "$app/paths";
   import { shortDate } from "$lib/utils/date";
@@ -18,7 +19,9 @@
     <div class="text-rule">{post.readTime}</div>
   </div>
   <div class="max-w-160">
-    <Eyebrow tone="accent" tracking="0.08em" mb={9}>{post.category}</Eyebrow>
+    <Eyebrow tone="accent" tracking="0.08em" mb={9}
+      >{categoriesOf(post.category).join(" · ")}</Eyebrow
+    >
     <h3 class="mb-2 font-serif text-[20px] font-medium leading-[1.3] tracking-[-0.01em] text-ink">
       {post.title}
     </h3>
