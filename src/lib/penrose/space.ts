@@ -38,39 +38,6 @@ export function mapF(t: number, x: number, F: Frame): [number, number] {
   return [(V - U) / 2, (V + U) / 2];
 }
 
-// Auto frame: keep the neighbourhood of the selected post at the same proportions every time.
-// Take the K nearest posts (rank weighted) in null coordinates u = dt - dx, v = dt + dx. A boost
-// scales u by e^eta and v by e^-eta, so equal spread needs eta = 1/2 ln(rms_v / rms_u). The
-// product rms_u * rms_v is boost-invariant; a dilation s = sqrt(ru rv) / R then puts that
-// typical neighbour at the same distance whichever post is selected.
-const K = 5;
-const R = 0.9;
-
-export function autoFrame(events: readonly Event[], i: number): { eta: number; s: number } {
-  const p = events[i];
-  const nb = events
-    .filter((_, j) => j !== i)
-    .map((q) => ({
-      u: q.t - p.t - (q.x - p.x),
-      v: q.t - p.t + (q.x - p.x),
-      d: Math.hypot(q.t - p.t, q.x - p.x),
-    }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, K);
-  let su = 0;
-  let sv = 0;
-  let sw = 0;
-  nb.forEach((n, r) => {
-    const w = 1 / (r + 1);
-    su += w * n.u * n.u;
-    sv += w * n.v * n.v;
-    sw += w;
-  });
-  if (sw === 0) return { eta: 0, s: 4 };
-  const ru = Math.sqrt(su / sw) + 1e-3;
-  const rv = Math.sqrt(sv / sw) + 1e-3;
-  return {
-    eta: Math.max(-1.6, Math.min(1.6, 0.5 * Math.log(rv / ru))),
-    s: Math.max(0.8, Math.min(14, Math.sqrt(ru * rv) / R)),
-  };
-}
+// Posts sit on an even lattice, so one view fits every post: no boost, and a scale that puts
+// the nearest neighbours (about 1 to 1.5 away) well inside the diamond.
+export const VIEW = { eta: 0, s: 2.4 } as const;

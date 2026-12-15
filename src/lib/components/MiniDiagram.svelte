@@ -2,7 +2,7 @@
   // Where you are: this post's universe in miniature, this post lit. It leads back out.
   import { resolve } from "$app/paths";
   import { t } from "$lib/i18n.svelte";
-  import { H2, autoFrame, mapF, place } from "$lib/penrose/space";
+  import { H2, VIEW, mapF, place } from "$lib/penrose/space";
 
   let {
     siblings,
@@ -35,7 +35,7 @@
     const events = place(siblings.length, universe);
     const i = siblings.findIndex((p) => p.slug === slug);
     if (i < 0) return;
-    const F = { t: events[i].t, x: events[i].x, ...autoFrame(events, i) };
+    const F = { t: events[i].t, x: events[i].x, ...VIEW };
     events.forEach((ev, n) => {
       const [X, T] = mapF(ev.t, ev.x, F);
       const on = n === i;

@@ -9,7 +9,7 @@
 // fast flight through one spacetime; opening a post falls into its event (the photon ring grows
 // over the screen) and then hands over to the post page.
 
-import { H2, autoFrame, mapF, place } from "./space";
+import { H2, VIEW, mapF, place } from "./space";
 
 const OUT = { U: 1, L: 2, R: 3, D: 4 };
 const OPP = { U: "D", D: "U", L: "R", R: "L" };
@@ -886,8 +886,7 @@ export function createPenrose(o) {
   function go(i) {
     if (i < 0 || i >= posts.length) return;
     const B = posts[i];
-    const f = autoFrame(posts, i);
-    goal = { t: B.t, x: B.x, eta: f.eta, s: f.s };
+    goal = { t: B.t, x: B.x, ...VIEW };
     springing = false;
     const prevSmall = small;
     const prev = cur;
@@ -931,8 +930,7 @@ export function createPenrose(o) {
       goal = { ...st };
       return;
     }
-    const f = autoFrame(posts, cur);
-    st = { t: posts[cur].t, x: posts[cur].x, ...f };
+    st = { t: posts[cur].t, x: posts[cur].x, ...VIEW };
     goal = { ...st };
     buildSmall();
   }
