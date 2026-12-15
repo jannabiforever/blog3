@@ -44,7 +44,7 @@ export function createPenrose(o) {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let me = o.me;
   // the one line under the copyright: write for the owner, sign in for a guest
-  const action = () => (me === "owner" ? `+ ${S.newPost}` : me === "guest" ? S.signIn : null);
+  const action = () => (me === "owner" ? S.newPost : me === "guest" ? S.signIn : null);
   let S = o.strings(o.lang);
 
   // events per universe, oldest first
@@ -621,8 +621,7 @@ export function createPenrose(o) {
     g.letterSpacing = "-0.02em";
     const w = Math.ceil(g.measureText(o.title).width) + pad * 2;
     const act = action();
-    const btn = me === "guest";
-    const h = Math.ceil(fs * 1.9) + pad * 2 + (act ? (btn ? 50 : 34) : 0);
+    const h = Math.ceil(fs * 1.9) + pad * 2 + (act ? 50 : 0);
     c.width = w * d;
     c.height = h * d;
     g.setTransform(d, 0, 0, d, 0, 0);
@@ -639,10 +638,10 @@ export function createPenrose(o) {
     g.font = `13px ${FONT}`;
     g.fillStyle = "rgba(200,195,215,.45)";
     g.fillText(S.copyright, w / 2, pad + fs * 1.35 + 8);
-    const ny = pad + fs * 1.35 + 8 + (btn ? 40 : 30);
+    const ny = pad + fs * 1.35 + 8 + 40;
     let aw = 0;
-    if (btn) {
-      // sign-in reads as a button: GitHub mark + label in an outlined pill
+    if (act) {
+      // an outlined pill: GitHub mark + sign-in for a guest, a plus + new post for the owner
       g.font = `500 13px ${FONT}`;
       g.letterSpacing = ".02em";
       const tw = g.measureText(act).width;
@@ -659,31 +658,46 @@ export function createPenrose(o) {
       g.strokeStyle = "rgba(255,180,122,.55)";
       g.stroke();
       g.fillStyle = "rgba(255,196,150,.95)";
-      g.save();
-      g.translate(bx + 18, ny - ic / 2);
-      g.scale(ic / 16, ic / 16);
-      g.fill(GITHUB_MARK);
-      g.restore();
+      if (me === "owner") {
+        const m = ic / 2 - 2;
+        g.beginPath();
+        g.moveTo(bx + 18 + ic / 2 - m, ny);
+        g.lineTo(bx + 18 + ic / 2 + m, ny);
+        g.moveTo(bx + 18 + ic / 2, ny - m);
+        g.lineTo(bx + 18 + ic / 2, ny + m);
+        g.lineWidth = 1.6;
+        g.lineCap = "round";
+        g.strokeStyle = "rgba(255,196,150,.95)";
+        g.stroke();
+      } else {
+        g.save();
+        g.translate(bx + 18, ny - ic / 2);
+        g.scale(ic / 16, ic / 16);
+        g.fill(GITHUB_MARK);
+        g.restore();
+      }
       g.textAlign = "left";
       g.fillText(act, bx + 18 + ic + gap, ny + 0.5);
       g.textAlign = "center";
-    } else if (act) {
-      g.font = `500 13px ${FONT}`;
-      g.letterSpacing = ".06em";
-      g.fillStyle = "rgba(255,180,122,.85)";
-      g.fillText(act, w / 2, ny);
-      aw = g.measureText(act).width;
     }
     const NX = 36;
     const NY = 8;
     const sc = 4;
     const top = -(pad + fs * 0.55);
     // on a small diamond the block would reach past the rim, where the map folds over;
-    // shrink it until its corners stay inside
-    const ke = Math.max(k, (w / 2 + Math.max(-top, h + top)) / ((Math.PI / 2) * 0.9));
+    // shrink it until the text and button stay inside
+    // the button sits lower, where the edge labels are, so it gets less room than the title
+    const ke = Math.max(
+      k,
+      (w / 2 - pad + fs * 0.55) / ((Math.PI / 2) * 0.85),
+      (aw / 2 + ny + top + 18) / ((Math.PI / 2) * 0.6),
+    );
+    // the empty margin may still cross the rim: pin it there instead of letting tan wrap
+    const lim = Math.PI / 2 - 0.02;
+    const pin = (a) => Math.max(-lim, Math.min(lim, a));
     const toEvent = (X, T) => {
-      const u = Math.tan(T - X);
-      const v = Math.tan(T + X);
+      const u = Math.tan(pin(T - X));
+      const v = Math.tan(pin(T + X));
       return { t: ((u + v) / 2) * sc, x: ((v - u) / 2) * sc };
     };
     // a few hit points across the line so its whole width is tappable
