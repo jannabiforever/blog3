@@ -22,17 +22,24 @@
   let note = $state("");
 
   let tab = $state<"write" | "preview">("write");
+  // which version is being written; both are sent with every save
+  let ed = $state<"ko" | "en">("ko");
+  const bkey = $derived(ed === "en" ? "bodyEn" : "body");
   let previewHtml = $state("");
 
   let formEl: HTMLFormElement;
-  let body: HTMLTextAreaElement;
+  let bodyKo: HTMLTextAreaElement;
+  let bodyEnEl: HTMLTextAreaElement;
   let title: HTMLInputElement;
+  let titleEnEl: HTMLInputElement;
+  const body = () => (ed === "en" ? bodyEnEl : bodyKo);
 
   const saved = $derived(page.url.searchParams.has("saved") && !dirty && !form?.error);
   const chosen = $derived(universeOf(fields.category).key);
   const info = $derived.by(() => {
-    const chars = fields.body.replace(/\s/g, "").length;
-    const min = Math.max(1, Math.round(fields.body.split(/\s+/).filter(Boolean).length / 200));
+    const text = fields[bkey];
+    const chars = text.replace(/\s/g, "").length;
+    const min = Math.max(1, Math.round(text.split(/\s+/).filter(Boolean).length / 200));
     return `${chars.toLocaleString()}${t("wChars")} · ${t("wAbout")}${min}${t("wMin")}`;
   });
 
@@ -51,15 +58,24 @@
   }
 
   function grow() {
-    if (!body) return;
-    body.style.height = "auto";
-    body.style.height = `${body.scrollHeight}px`;
+    const el = body();
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
   }
   $effect(() => {
     void fields.body;
+    void fields.bodyEn;
     void tab;
+    void ed;
     grow();
   });
+
+  function setEd(next: "ko" | "en") {
+    ed = next;
+    requestAnimationFrame(() => (next === "en" ? titleEnEl : title)?.focus());
+    if (tab === "preview") setTab("preview");
+  }
   $effect(() => {
     if (data.isNew) title.focus();
   });
@@ -67,11 +83,11 @@
   async function setTab(next: "write" | "preview") {
     tab = next;
     if (next === "write") {
-      requestAnimationFrame(() => body?.focus());
+      requestAnimationFrame(() => body()?.focus());
       return;
     }
     const fd = new FormData();
-    fd.set("body", fields.body);
+    fd.set("body", fields[bkey]);
     try {
       const res = await fetch(resolve("/write/preview"), { method: "POST", body: fd });
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
@@ -83,15 +99,23 @@
 
   // GitHub-style images: a placeholder goes in at the caret and is replaced by the uploaded URL.
   function insertAtCaret(text: string): void {
-    const a = body.selectionStart;
-    const b = body.selectionEnd;
-    const pre = fields.body.slice(0, a);
+    const el = body();
+    const key = bkey;
+    const a = el.selectionStart;
+    const b = el.selectionEnd;
+    const pre = fields[key].slice(0, a);
     const gap = pre && !pre.endsWith("\n") ? "\n" : "";
-    fields.body = `${pre}${gap}${text}\n${fields.body.slice(b)}`;
+    fields[key] = `${pre}${gap}${text}\n${fields[key].slice(b)}`;
     const caret = a + gap.length + text.length + 1;
-    requestAnimationFrame(() => body.setSelectionRange(caret, caret));
+    requestAnimationFrame(() => el.setSelectionRange(caret, caret));
     dirty = true;
   }
+
+  // the placeholder may have moved to either version by the time the upload lands
+  const swap = (from: string, to: string) => {
+    fields.body = fields.body.replace(from, to);
+    fields.bodyEn = fields.bodyEn.replace(from, to);
+  };
 
   function addImages(files: FileList | File[] | undefined | null): boolean {
     const images = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
@@ -105,10 +129,10 @@
         .then(async (res) => {
           if (!res.ok) throw new Error(await res.text());
           const { url } = await res.json();
-          fields.body = fields.body.replace(tag, `![${name}](${url})`);
+          swap(tag, `![${name}](${url})`);
         })
         .catch(() => {
-          fields.body = fields.body.replace(tag, "");
+          swap(tag, "");
           note = `${name}: ${t("wUploadFailed")}`;
         });
     }
@@ -145,6 +169,11 @@
 
   const chip =
     "rounded-full border px-2.75 py-1.25 text-[13px] transition-colors focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-accent-soft";
+  const titleClass =
+    "w-full bg-transparent text-[clamp(28px,4.2vw,40px)] leading-[1.25] font-[650] tracking-[-0.015em] text-ink caret-accent-soft outline-none placeholder:text-faint-3";
+  const bodyClass =
+    "block min-h-[40vh] w-full resize-none overflow-hidden bg-transparent text-[17px] leading-[1.85] whitespace-pre-wrap text-body caret-accent-soft outline-none placeholder:text-faint-3";
+  const dropClass = "rounded outline-1 outline-offset-8 outline-accent-soft/50 outline-dashed";
   const tabClass = (active: boolean) =>
     `-mb-px border-b px-2.5 pt-2.5 pb-3 text-[13px] font-medium tracking-[0.04em] transition-colors ${active ? "border-accent-soft text-accent-soft" : "border-transparent text-faint hover:text-ink"}`;
 </script>
@@ -180,6 +209,27 @@
   }}
   class="mx-auto max-w-170 px-7 pt-[18vh] pb-40"
 >
+  <div
+    role="group"
+    aria-label={t("language")}
+    class="mb-3 flex items-center gap-2 text-[12px] font-medium tracking-[0.08em]"
+  >
+    {#each ["ko", "en"] as const as l, i (l)}
+      {#if i > 0}<span aria-hidden="true" class="text-faint-3">/</span>{/if}
+      <button
+        type="button"
+        aria-pressed={ed === l}
+        onclick={() => setEd(l)}
+        class="transition-colors {ed === l ? 'text-accent-soft' : 'text-faint hover:text-ink'}"
+      >
+        {l === "ko" ? t("wKo") : t("wEn")}
+      </button>
+    {/each}
+    {#if ed === "en" && !fields.titleEn && !fields.bodyEn}
+      <span class="ml-2 tracking-normal text-faint-3">{t("wEnHint")}</span>
+    {/if}
+  </div>
+
   <input
     bind:this={title}
     name="title"
@@ -188,14 +238,31 @@
     onkeydown={(e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        body.focus();
+        bodyKo.focus();
       }
     }}
     placeholder={t("wTitle")}
     aria-label={t("wTitle")}
     autocomplete="off"
-    required
-    class="w-full bg-transparent text-[clamp(28px,4.2vw,40px)] leading-[1.25] font-[650] tracking-[-0.015em] text-ink caret-accent-soft outline-none placeholder:text-faint-3"
+    class:hidden={ed !== "ko"}
+    class={titleClass}
+  />
+  <input
+    bind:this={titleEnEl}
+    name="titleEn"
+    lang="en"
+    bind:value={fields.titleEn}
+    onkeydown={(e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        bodyEnEl.focus();
+      }
+    }}
+    placeholder="Title"
+    aria-label="English title"
+    autocomplete="off"
+    class:hidden={ed !== "en"}
+    class={titleClass}
   />
 
   <div class="mt-4 mb-7 flex flex-wrap items-center gap-1.5 text-[14px] text-muted">
@@ -262,7 +329,7 @@
   </div>
 
   <textarea
-    bind:this={body}
+    bind:this={bodyKo}
     name="body"
     bind:value={fields.body}
     onpaste={onPaste}
@@ -271,10 +338,21 @@
     ondrop={onDrop}
     aria-label={t("wWrite")}
     placeholder={t("wBody")}
-    class="block min-h-[40vh] w-full resize-none overflow-hidden bg-transparent text-[17px] leading-[1.85] whitespace-pre-wrap text-body caret-accent-soft outline-none placeholder:text-faint-3 {dropping
-      ? 'rounded outline-1 outline-offset-8 outline-accent-soft/50 outline-dashed'
-      : ''}"
-    class:hidden={tab !== "write"}></textarea>
+    class="{bodyClass} {dropping ? dropClass : ''}"
+    class:hidden={tab !== "write" || ed !== "ko"}></textarea>
+  <textarea
+    bind:this={bodyEnEl}
+    name="bodyEn"
+    lang="en"
+    bind:value={fields.bodyEn}
+    onpaste={onPaste}
+    ondragover={onDragOver}
+    ondragleave={() => (dropping = false)}
+    ondrop={onDrop}
+    aria-label="English body"
+    placeholder="Write in Markdown"
+    class="{bodyClass} {dropping ? dropClass : ''}"
+    class:hidden={tab !== "write" || ed !== "en"}></textarea>
 
   {#if tab === "preview"}
     <div class="min-h-[40vh]">

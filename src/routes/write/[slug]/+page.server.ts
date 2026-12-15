@@ -4,12 +4,14 @@ import {
   emptyFields,
   fieldsFromForm,
   fieldsToMarkdown,
+  hasTranslation,
   markdownToFields,
+  translationToMarkdown,
   type EditorFields,
 } from "$lib/server/editor";
 import { fileSlugs } from "$lib/server/posts";
-import { PublishError, publishPost, unpublishPost } from "$lib/server/publish";
-import { getRuntimePost } from "$lib/server/store";
+import { PublishError, publishPost, setTranslation, unpublishPost } from "$lib/server/publish";
+import { getRuntimePost, getRuntimeTranslation } from "$lib/server/store";
 import type { Actions, PageServerLoad } from "./$types";
 
 const NEW = "new";
@@ -21,14 +23,17 @@ const today = () =>
 export const load: PageServerLoad = async ({ params }) => {
   if (params.slug === NEW) return { isNew: true, fields: emptyFields(today()) };
 
-  const raw = await getRuntimePost(params.slug);
+  const [raw, rawEn] = await Promise.all([
+    getRuntimePost(params.slug),
+    getRuntimeTranslation(params.slug),
+  ]);
   if (raw === null) {
     if (fileSlugs.has(params.slug)) {
       error(409, "This post lives in the repo (src/post); edit it there.");
     }
     error(404, "No such post");
   }
-  return { isNew: false, fields: markdownToFields(params.slug, raw) };
+  return { isNew: false, fields: markdownToFields(params.slug, raw, rawEn) };
 };
 
 const failWith = (e: unknown, fields: EditorFields) => {
@@ -54,11 +59,24 @@ export const actions: Actions = {
       return fail(422, { error: `Fill in: ${missing.join(", ")}`, fields });
     }
 
+    // an English version is optional, but if started it needs both a title and a body
+    const missingEn = hasTranslation(fields)
+      ? (["titleEn", "bodyEn"] as const).filter((k) => !fields[k].trim())
+      : [];
+    if (missingEn.length > 0) {
+      return fail(422, { error: `Fill in (English): ${missingEn.join(", ")}`, fields });
+    }
+
     if (isNew && fields.slug && (await getRuntimePost(fields.slug)) !== null) {
       return fail(409, { error: `A post called “${fields.slug}” already exists.`, fields });
     }
 
     try {
+      // the translation goes first so the cache purge inside publishPost covers both
+      await setTranslation(
+        fields.slug,
+        hasTranslation(fields) ? translationToMarkdown(fields) : null,
+      );
       await publishPost(fields.slug, fieldsToMarkdown(fields));
     } catch (e) {
       return failWith(e, fields);

@@ -7,14 +7,20 @@
   import Prose from "$lib/components/Prose.svelte";
   import Reactions from "$lib/components/Reactions.svelte";
   import ReadBackdrop from "$lib/components/ReadBackdrop.svelte";
-  import { i18n } from "$lib/i18n.svelte";
+  import { i18n, t } from "$lib/i18n.svelte";
   import { UNIVERSES } from "$lib/universes";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
 
-  const Content = $derived(data.content);
   const meta = $derived(data.meta);
+  // English readers get the English version when there is one, the Korean one otherwise
+  const en = $derived(i18n.lang === "en" && Boolean(meta.en));
+  const Content = $derived(en ? data.contentEn : data.content);
+  const html = $derived(en ? data.htmlEn : data.html);
+  const title = $derived(en ? meta.en!.title : meta.title);
+  const readTime = $derived(en ? meta.en!.readTime : meta.readTime);
+  const koreanOnly = $derived(i18n.lang === "en" && !meta.en);
   const index = $derived(UNIVERSES.findIndex((u) => u.key === data.universe));
   const universeName = $derived(UNIVERSES[index][i18n.lang]);
 
@@ -30,7 +36,7 @@
 <svelte:window onkeydown={onKey} />
 
 <svelte:head>
-  <title>{meta.title} · yujungin.com</title>
+  <title>{title} · yujungin.com</title>
   <meta name="description" content={meta.excerpt} />
 </svelte:head>
 
@@ -43,17 +49,19 @@
       <h1
         class="mb-3.5 text-[clamp(28px,4.2vw,40px)] leading-[1.25] font-[650] tracking-[-0.015em] text-balance text-ink"
       >
-        {meta.title}
+        {title}
       </h1>
       <p class="mb-14 text-[14px] tracking-[0.02em] text-muted">
-        {universeName} · {meta.date.replaceAll("-", ".")} · {meta.readTime}
+        {universeName} · {meta.date.replaceAll("-", ".")} · {readTime}{koreanOnly
+          ? ` · ${t("koreanOnly")}`
+          : ""}
       </p>
 
       {#if meta.coverImage}
         <Figure
           ratio="16/9"
           src={meta.coverImage}
-          alt={meta.title}
+          alt={title}
           caption={meta.coverCaption ?? ""}
           mb={36}
         />
@@ -62,9 +70,9 @@
       <Prose>
         {#if Content}
           <Content />
-        {:else if data.html}
+        {:else if html}
           <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          {@html data.html}
+          {@html html}
         {/if}
       </Prose>
     </article>

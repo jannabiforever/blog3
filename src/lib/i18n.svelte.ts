@@ -22,6 +22,10 @@ const STRINGS = {
     signOut: "로그아웃",
     language: "언어",
     allPosts: "모든 글",
+    koreanOnly: "한국어로만 쓴 글이에요",
+    wKo: "한국어",
+    wEn: "English",
+    wEnHint: "비워두면 영어로 볼 때도 한국어로 보여요.",
     wTitle: "제목",
     wWrite: "작성",
     wPreview: "미리보기",
@@ -68,6 +72,10 @@ const STRINGS = {
     signOut: "Sign out",
     language: "Language",
     allPosts: "All posts",
+    koreanOnly: "Written in Korean only",
+    wKo: "한국어",
+    wEn: "English",
+    wEnHint: "Leave empty to show the Korean version to English readers.",
     wTitle: "Title",
     wWrite: "Write",
     wPreview: "Preview",
@@ -112,6 +120,9 @@ export function initLang(): void {
   } catch {
     /* storage blocked */
   }
+  // a shared link can carry ?lang=en; it wins over what this browser chose before
+  const asked = /[?&]lang=(en|ko)\b/.exec(location.search)?.[1];
+  if (asked === "en" || asked === "ko") return setLang(asked, false);
   setLang(
     stored === "en" || stored === "ko" ? stored : /^ko/i.test(navigator.language) ? "ko" : "en",
     false,

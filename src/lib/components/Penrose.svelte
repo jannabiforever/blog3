@@ -7,7 +7,13 @@
   import { createPenrose } from "$lib/penrose/engine.js";
   import { UNIVERSES, universeOf } from "$lib/universes";
 
-  type Post = { slug: string; title: string; date: string; category: string };
+  type Post = {
+    slug: string;
+    title: string;
+    date: string;
+    category: string;
+    en?: { title: string };
+  };
   let { posts, select = null }: { posts: Post[]; select?: string | null } = $props();
 
   let canvas: HTMLCanvasElement;
@@ -32,6 +38,7 @@
         posts: posts.map((p) => ({
           slug: p.slug,
           title: p.title,
+          titleEn: p.en?.title,
           date: p.date,
           universe: UNIVERSES.indexOf(universeOf(p.category)) + 1,
         })),

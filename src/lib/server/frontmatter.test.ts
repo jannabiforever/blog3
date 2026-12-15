@@ -1,6 +1,6 @@
 import matter from "gray-matter";
 import { describe, expect, it } from "vitest";
-import { decodeFrontmatter } from "./frontmatter";
+import { decodeFrontmatter, decodeTranslation } from "./frontmatter";
 
 const base = {
   title: "A title",
@@ -48,6 +48,18 @@ describe("frontmatter schema", () => {
   });
 });
 
+describe("translation schema", () => {
+  it("needs only a title", () => {
+    expect(decodeTranslation({ title: "Drawing a Penrose diagram" }).title).toBe(
+      "Drawing a Penrose diagram",
+    );
+  });
+
+  it("rejects a missing title", () => {
+    expect(() => decodeTranslation({})).toThrow();
+  });
+});
+
 const posts = import.meta.glob("/src/post/*.md", {
   query: "?raw",
   import: "default",
@@ -58,7 +70,9 @@ describe.runIf(Object.keys(posts).length > 0)("post frontmatter", () => {
   it.each(Object.entries(posts))("%s has valid frontmatter", (path, raw) => {
     const { data } = matter(raw);
     try {
-      decodeFrontmatter(data);
+      // <slug>.en.md is an English version: it only needs a title
+      if (path.endsWith(".en.md")) decodeTranslation(data);
+      else decodeFrontmatter(data);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(`Invalid frontmatter in ${path}:\n${detail}`, { cause: error });

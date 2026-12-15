@@ -1,5 +1,5 @@
 import matter from "gray-matter";
-import { decodeFrontmatter, type Frontmatter } from "./frontmatter";
+import { decodeFrontmatter, decodeTranslation, type Frontmatter } from "./frontmatter";
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const isValidSlug = (slug: string) => slug.length <= 100 && SLUG.test(slug);
@@ -25,6 +25,27 @@ export interface ParsedPost {
   frontmatter: Frontmatter;
   body: string;
   readTime: string;
+}
+
+export interface ParsedTranslation {
+  title: string;
+  body: string;
+  readTime: string;
+}
+
+export function parseTranslationSource(where: string, raw: string): ParsedTranslation {
+  if (!FRONTMATTER_BLOCK.test(raw)) {
+    throw new Error(`Missing frontmatter in ${where}: the translation must start with a --- block`);
+  }
+  const parsed = matter(raw, {});
+  let title: string;
+  try {
+    title = decodeTranslation(parsed.data).title;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Invalid frontmatter in ${where}:\n${detail}`, { cause: error });
+  }
+  return { title, body: parsed.content, readTime: estimateReadTime(raw) };
 }
 
 export function parsePostSource(where: string, raw: string): ParsedPost {
