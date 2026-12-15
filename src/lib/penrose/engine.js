@@ -64,14 +64,11 @@ export function createPenrose(o) {
   // a post's title in the reader's language, Korean when it has no English version
   const titleOf = (p) => (lang === "en" && p.titleEn) || p.title;
 
-  // events per universe, oldest first
+  // events per universe, oldest first (o.posts comes newest first)
   const ALL = [[]];
   for (let c = 1; c <= 4; c++) {
-    const list = o.posts.filter((p) => p.universe === c).sort((a, b) => (a.date < b.date ? -1 : 1));
-    const ev = place(
-      list.map((p) => p.date),
-      c,
-    );
+    const list = o.posts.filter((p) => p.universe === c).reverse();
+    const ev = place(list.length, c);
     ALL.push(list.map((p, n) => ({ ...p, ...ev[n] })));
   }
 

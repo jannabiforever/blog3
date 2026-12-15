@@ -3,6 +3,7 @@ import {
   isValidSlug,
   parsePostSource,
   parseTranslationSource,
+  stampPublishedAt,
   type ParsedPost,
 } from "./post-source";
 import { fileSlugs } from "./posts";
@@ -44,6 +45,15 @@ export interface PublishResult {
   cachePurged: boolean;
 }
 
+function publishedAtOf(stored: string | null): string | null {
+  if (stored === null) return null;
+  try {
+    return parsePostSource("stored post", stored).frontmatter.publishedAt ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function publishPost(slug: string, raw: string): Promise<PublishResult> {
   checkSlug(slug);
   if (new TextEncoder().encode(raw).byteLength > MAX_POST_BYTES) {
@@ -57,9 +67,19 @@ export async function publishPost(slug: string, raw: string): Promise<PublishRes
     throw new PublishError(422, e instanceof Error ? e.message : String(e));
   }
 
-  const created = (await getRuntimePost(slug)) === null;
+  // The moment a post first goes public is kept for good: it orders posts of the same date.
+  const stored = await getRuntimePost(slug);
+  if (!parsed.frontmatter.publishedAt) {
+    const at =
+      publishedAtOf(stored) ?? (parsed.frontmatter.draft ? null : new Date().toISOString());
+    if (at) {
+      raw = stampPublishedAt(raw, at);
+      parsed = parsePostSource(`"${slug}"`, raw);
+    }
+  }
+
   await putRuntimePost(slug, raw);
-  return { parsed, created, cachePurged: await purgePostsCache() };
+  return { parsed, created: stored === null, cachePurged: await purgePostsCache() };
 }
 
 /** Saves a post's English version, or removes it when raw is null. Doesn't purge the cache. */

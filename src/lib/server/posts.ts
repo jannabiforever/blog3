@@ -12,6 +12,7 @@ import {
   listRuntimeTranslations,
 } from "./store";
 import { renderMarkdown } from "./markdown/render";
+import { newestFirst } from "$lib/utils/order";
 
 export type Lang = "ko" | "en";
 
@@ -99,9 +100,7 @@ async function getRuntimePosts(): Promise<PostMeta[]> {
 
 export async function getAllPosts(): Promise<PostMeta[]> {
   const [files, runtime] = await Promise.all([getFilePosts(), getRuntimePosts()]);
-  return [...files, ...runtime]
-    .filter((post) => !post.draft)
-    .sort((a, b) => b.date.localeCompare(a.date));
+  return [...files, ...runtime].filter((post) => !post.draft).sort(newestFirst);
 }
 
 export async function getRuntimePostHtml(slug: string, lang: Lang = "ko"): Promise<string | null> {

@@ -15,6 +15,14 @@ export const Frontmatter = Schema.Struct({
   coverCaption: Schema.optional(Schema.String),
   coverImage: Schema.optional(Schema.String),
   draft: Schema.optional(Schema.Boolean),
+  // when a runtime post first went public; orders posts that share a date (set on publish)
+  publishedAt: Schema.optional(
+    Schema.String.pipe(
+      Schema.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/, {
+        message: () => 'must be a UTC timestamp like "2026-06-14T09:30:00.000Z"',
+      }),
+    ),
+  ),
 });
 
 export type Frontmatter = typeof Frontmatter.Type;
