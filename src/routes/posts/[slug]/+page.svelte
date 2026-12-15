@@ -24,6 +24,15 @@
   const index = $derived(UNIVERSES.findIndex((u) => u.key === data.universe));
   const universeName = $derived(UNIVERSES[index][i18n.lang]);
 
+  // the page is CDN-cached for everyone, so the owner's edit link is turned on here
+  let owner = $state(false);
+  $effect(() => {
+    fetch(resolve("/api/me"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => (owner = Boolean(me?.owner)))
+      .catch(() => {});
+  });
+
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
     if (e.key !== "Escape" || el?.closest("input, textarea")) return;
@@ -55,6 +64,13 @@
         {universeName} · {meta.date.replaceAll("-", ".")} · {readTime}{koreanOnly
           ? ` · ${t("koreanOnly")}`
           : ""}
+        {#if owner && meta.source === "runtime"}
+          ·
+          <a
+            href={resolve("/write/[slug]", { slug: meta.slug })}
+            class="underline decoration-muted/40 underline-offset-4 hover:text-ink">{t("edit")}</a
+          >
+        {/if}
       </p>
 
       {#if meta.coverImage}
