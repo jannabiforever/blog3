@@ -4,6 +4,16 @@ export const STATE_COOKIE = "github_oauth_state";
 export const NEXT_COOKIE = "github_oauth_next";
 export const CALLBACK_PATH = "/auth/github/callback";
 
+/**
+ * The one origin sign-in runs on. GitHub only accepts the exact callback URL
+ * registered on the app, so production always uses the canonical `site.url`
+ * (never whatever host the visitor typed, e.g. the bare domain). `pnpm dev`
+ * uses its own origin.
+ */
+export function authOrigin(requestOrigin: string, siteUrl: string, dev: boolean): string {
+  return dev ? requestOrigin : new URL(siteUrl).origin;
+}
+
 export function safeNext(next: string | null | undefined, fallback = "/"): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
     return fallback;
