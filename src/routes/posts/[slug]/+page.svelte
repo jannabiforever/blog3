@@ -8,7 +8,7 @@
   import Reactions from "$lib/components/Reactions.svelte";
   import ReadBackdrop from "$lib/components/ReadBackdrop.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
-  import { UNIVERSES } from "$lib/universes";
+  import { UNIVERSES, universesOf } from "$lib/universes";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -22,7 +22,12 @@
   const readTime = $derived(en ? meta.en!.readTime : meta.readTime);
   const koreanOnly = $derived(i18n.lang === "en" && !meta.en);
   const index = $derived(UNIVERSES.findIndex((u) => u.key === data.universe));
-  const universeName = $derived(UNIVERSES[index][i18n.lang]);
+  // every tag's universe, home first
+  const universeNames = $derived(
+    universesOf(meta.category)
+      .map((u) => u[i18n.lang])
+      .join(", "),
+  );
 
   // the page is CDN-cached for everyone, so the owner's edit link is turned on here
   let owner = $state(false);
@@ -61,7 +66,7 @@
         {title}
       </h1>
       <p class="mb-14 text-[14px] tracking-[0.02em] text-muted">
-        {universeName} · {meta.date.replaceAll("-", ".")} · {readTime}{koreanOnly
+        {universeNames} · {meta.date.replaceAll("-", ".")} · {readTime}{koreanOnly
           ? ` · ${t("koreanOnly")}`
           : ""}
         {#if owner && meta.source === "runtime"}
