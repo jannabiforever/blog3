@@ -16,7 +16,7 @@
   $effect(() => {
     const g = canvas.getContext("2d");
     if (!g) return;
-    const d = devicePixelRatio || 1;
+    const d = Math.min(2, devicePixelRatio || 1);
     canvas.width = SIZE * d;
     canvas.height = SIZE * d;
     g.setTransform(d, 0, 0, d, 0, 0);

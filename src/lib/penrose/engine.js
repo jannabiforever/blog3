@@ -38,6 +38,9 @@ const FONT = '"Pretendard", system-ui, sans-serif';
  * @param {() => void} o.onSignIn
  * @param {(text: string) => void} o.onLive
  */
+// iPhones report 3; past 2 the canvas costs more than twice the pixels for no visible gain
+const dpr = () => Math.min(2, devicePixelRatio || 1);
+
 export function createPenrose(o) {
   const cv = o.canvas;
   const ctx = cv.getContext("2d");
@@ -140,13 +143,15 @@ export function createPenrose(o) {
 
   function resize() {
     const r = cv.getBoundingClientRect();
-    const d = devicePixelRatio || 1;
+    const d = dpr();
     W = r.width;
     H = r.height;
     cv.width = W * d;
     cv.height = H * d;
     ctx.setTransform(d, 0, 0, d, 0, 0);
-    k = (Math.min(W, H) / 2 - 50) / H2;
+    // on a phone the diamond is limited by the width: let it run nearly edge to edge
+    const m = Math.min(W, H) < 640 ? 6 : 50;
+    k = (Math.min(W, H) / 2 - m) / H2;
     cx = W / 2;
     cy = H / 2;
     buildHome();
@@ -475,7 +480,7 @@ export function createPenrose(o) {
         const vv = Math.tan(T + X) * Math.exp(F.eta) * F.s;
         v.push({ sx, sy, t: F.t + (u + vv) / 2, x: F.x + (vv - u) / 2 });
       }
-    return { tex, w, h, ox0, oy0, NX, NY, d: devicePixelRatio || 1, v };
+    return { tex, w, h, ox0, oy0, NX, NY, d: dpr(), v };
   }
 
   function drawCells(M, P, fn) {
@@ -502,28 +507,39 @@ export function createPenrose(o) {
   // Every post carries a full label (title, category and date), built for the frame the view
   // settles into. It shows only near the middle; the selected one is bright.
   function labelMesh(p, F) {
-    const d = devicePixelRatio || 1;
+    const d = dpr();
     const [X, T] = mapF(p.t, p.x, F);
     const a = X * k;
     const b = -T * k;
     const meta = `${catName(uni)} · ${p.date.replaceAll("-", ".")}`;
     const tf = `600 17px ${FONT}`;
     const mf = `12px ${FONT}`;
+    // a long title wraps on a narrow screen instead of running off it
     ctx.font = tf;
-    let tw = ctx.measureText(p.title).width;
+    const maxW = Math.min(W - 16, Math.max(170, W * 0.5));
+    const lines = [];
+    for (const word of p.title.split(" ")) {
+      const last = lines.length - 1;
+      const joined = last < 0 ? word : `${lines[last]} ${word}`;
+      if (last >= 0 && ctx.measureText(joined).width <= maxW) lines[last] = joined;
+      else lines.push(word);
+    }
+    let tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
     ctx.font = mf;
     tw = Math.max(tw, ctx.measureText(meta).width);
     const pad = 4;
+    const lh = 22;
     const w = Math.ceil(tw) + pad * 2;
-    const h = 46;
+    const h = 46 + (lines.length - 1) * lh;
     const off = 22;
     let lx = a + off;
     let ly = b - 9;
     if (cx + lx + tw > W - 8) {
       lx = a - off - tw;
       if (cx + lx < 8) {
-        lx = Math.max(8, W - 8 - tw) - cx;
-        ly = b - 34;
+        // neither side has room: center it above the dot
+        lx = Math.min(Math.max(a - tw / 2, 8 - cx), W - 8 - tw - cx);
+        ly = b - 34 - (lines.length - 1) * lh;
       }
     }
     const c = document.createElement("canvas");
@@ -534,11 +550,20 @@ export function createPenrose(o) {
     g.textBaseline = "middle";
     g.font = tf;
     g.fillStyle = "#f3ece2";
-    g.fillText(p.title, pad, 12);
+    lines.forEach((l, i) => g.fillText(l, pad, 12 + i * lh));
     g.font = mf;
     g.fillStyle = "rgba(200,195,205,.75)";
-    g.fillText(meta, pad, 32);
-    const M = meshFor(c, w, h, lx - pad, ly - 12, F, Math.max(4, Math.ceil(w / 14)), 4);
+    g.fillText(meta, pad, 32 + (lines.length - 1) * lh);
+    const M = meshFor(
+      c,
+      w,
+      h,
+      lx - pad,
+      ly - 12,
+      F,
+      Math.max(4, Math.ceil(w / 14)),
+      4 + (lines.length - 1) * 2,
+    );
     M.pi = p.i;
     M.flip = lx < a;
     M.ax = a;
@@ -612,7 +637,7 @@ export function createPenrose(o) {
   // Main's title, glued to spacetime: it reads flat at rest and springs back after a drag.
   function buildHome() {
     if (!W) return;
-    const d = devicePixelRatio || 1;
+    const d = dpr();
     const fs = Math.round(Math.max(28, Math.min(64, k * 0.3)));
     const pad = 30;
     const c = document.createElement("canvas");

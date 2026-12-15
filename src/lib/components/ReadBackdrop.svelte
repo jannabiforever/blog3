@@ -10,7 +10,7 @@
 
     function draw() {
       queued = 0;
-      const d = devicePixelRatio || 1;
+      const d = Math.min(2, devicePixelRatio || 1);
       const w = innerWidth;
       const h = innerHeight;
       if (canvas.width !== w * d || canvas.height !== h * d) {
