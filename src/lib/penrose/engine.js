@@ -605,6 +605,10 @@ export function createPenrose(o) {
     ctx.restore();
   }
 
+  const GITHUB_MARK = new Path2D(
+    "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z",
+  );
+
   // Main's title, glued to spacetime: it reads flat at rest and springs back after a drag.
   function buildHome() {
     if (!W) return;
@@ -617,7 +621,8 @@ export function createPenrose(o) {
     g.letterSpacing = "-0.02em";
     const w = Math.ceil(g.measureText(o.title).width) + pad * 2;
     const act = action();
-    const h = Math.ceil(fs * 1.9) + pad * 2 + (act ? 34 : 0);
+    const btn = me === "guest";
+    const h = Math.ceil(fs * 1.9) + pad * 2 + (act ? (btn ? 50 : 34) : 0);
     c.width = w * d;
     c.height = h * d;
     g.setTransform(d, 0, 0, d, 0, 0);
@@ -634,9 +639,35 @@ export function createPenrose(o) {
     g.font = `13px ${FONT}`;
     g.fillStyle = "rgba(200,195,215,.45)";
     g.fillText(S.copyright, w / 2, pad + fs * 1.35 + 8);
-    const ny = pad + fs * 1.35 + 8 + 30;
+    const ny = pad + fs * 1.35 + 8 + (btn ? 40 : 30);
     let aw = 0;
-    if (act) {
+    if (btn) {
+      // sign-in reads as a button: GitHub mark + label in an outlined pill
+      g.font = `500 13px ${FONT}`;
+      g.letterSpacing = ".02em";
+      const tw = g.measureText(act).width;
+      const ic = 15;
+      const gap = 8;
+      const bh = 36;
+      aw = tw + ic + gap + 36;
+      const bx = w / 2 - aw / 2;
+      g.beginPath();
+      g.roundRect(bx, ny - bh / 2, aw, bh, bh / 2);
+      g.fillStyle = "rgba(255,180,122,.08)";
+      g.fill();
+      g.lineWidth = 1;
+      g.strokeStyle = "rgba(255,180,122,.55)";
+      g.stroke();
+      g.fillStyle = "rgba(255,196,150,.95)";
+      g.save();
+      g.translate(bx + 18, ny - ic / 2);
+      g.scale(ic / 16, ic / 16);
+      g.fill(GITHUB_MARK);
+      g.restore();
+      g.textAlign = "left";
+      g.fillText(act, bx + 18 + ic + gap, ny + 0.5);
+      g.textAlign = "center";
+    } else if (act) {
       g.font = `500 13px ${FONT}`;
       g.letterSpacing = ".06em";
       g.fillStyle = "rgba(255,180,122,.85)";
@@ -647,6 +678,9 @@ export function createPenrose(o) {
     const NY = 8;
     const sc = 4;
     const top = -(pad + fs * 0.55);
+    // on a small diamond the block would reach past the rim, where the map folds over;
+    // shrink it until its corners stay inside
+    const ke = Math.max(k, (w / 2 + Math.max(-top, h + top)) / ((Math.PI / 2) * 0.9));
     const toEvent = (X, T) => {
       const u = Math.tan(T - X);
       const v = Math.tan(T + X);
@@ -654,13 +688,14 @@ export function createPenrose(o) {
     };
     // a few hit points across the line so its whole width is tappable
     const at = [];
-    if (act) for (let i = -1; i <= 1; i += 0.5) at.push(toEvent((i * aw) / 2 / k, -(ny + top) / k));
+    if (act)
+      for (let i = -1; i <= 1; i += 0.5) at.push(toEvent((i * aw) / 2 / ke, -(ny + top) / ke));
     homeMesh = { NX, NY, d, tex: c, v: [], at };
     for (let j = 0; j <= NY; j++)
       for (let i = 0; i <= NX; i++) {
         const sx = (i / NX) * w;
         const sy = (j / NY) * h;
-        homeMesh.v.push({ sx, sy, ...toEvent((sx - w / 2) / k, -(sy + top) / k) });
+        homeMesh.v.push({ sx, sy, ...toEvent((sx - w / 2) / ke, -(sy + top) / ke) });
       }
   }
 
