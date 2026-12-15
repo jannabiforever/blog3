@@ -14,7 +14,7 @@ import type { Actions, PageServerLoad } from "./$types";
 
 const NEW = "new";
 
-/** Today in the author's time zone, as YYYY-MM-DD. */
+// en-CA formats dates as YYYY-MM-DD.
 const today = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: site.timeZone }).format(new Date());
 

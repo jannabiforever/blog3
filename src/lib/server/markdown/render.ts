@@ -7,22 +7,12 @@ import { visit } from "unist-util-visit";
 import type { Element, ElementContent, Root } from "hast";
 import { renderCodeBlock, rehypeKatex } from "./shared.js";
 
-/**
- * Runtime Markdown → HTML for posts published through the API.
- *
- * Build-time posts go through mdsvex; this mirrors its output (same Shiki
- * code blocks with the copy button, same KaTeX math) so both kinds of post
- * look identical inside `Prose.svelte`. Raw HTML in the body is passed
- * through, as mdsvex does — only the credential holder can publish.
- */
-
 function textOf(node: ElementContent): string {
   if (node.type === "text") return node.value;
   if (node.type === "element") return node.children.map(textOf).join("");
   return "";
 }
 
-/** Replace every fenced `<pre><code class="language-x">` with the Shiki block. */
 function rehypeShiki() {
   return async (tree: Root) => {
     const jobs: Promise<void>[] = [];
@@ -57,7 +47,6 @@ const processor = unified()
   .use(rehypeKatex)
   .use(rehypeStringify, { allowDangerousHtml: true });
 
-/** Render a post body (frontmatter already stripped) to HTML. */
 export async function renderMarkdown(body: string): Promise<string> {
   return String(await processor.process(body));
 }

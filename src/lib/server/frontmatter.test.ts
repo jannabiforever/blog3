@@ -2,7 +2,6 @@ import matter from "gray-matter";
 import { describe, expect, it } from "vitest";
 import { decodeFrontmatter } from "./frontmatter";
 
-/** A minimal object satisfying every required frontmatter field. */
 const base = {
   title: "A title",
   date: "2026-06-14",
@@ -49,15 +48,12 @@ describe("frontmatter schema", () => {
   });
 });
 
-/** Raw markdown for every real post, keyed by path, read straight from disk. */
 const posts = import.meta.glob("/src/post/*.md", {
   query: "?raw",
   import: "default",
   eager: true,
 }) as Record<string, string>;
 
-// `src/post` may be empty now that posts can also be published at runtime
-// (validated by the API on publish instead), so only check the files present.
 describe.runIf(Object.keys(posts).length > 0)("post frontmatter", () => {
   it.each(Object.entries(posts))("%s has valid frontmatter", (path, raw) => {
     const { data } = matter(raw);

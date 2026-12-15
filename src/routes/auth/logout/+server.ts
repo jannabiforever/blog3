@@ -5,7 +5,6 @@ import type { RequestHandler } from "./$types";
 
 export const prerender = false;
 
-/** Sign out (a form POST, so other sites can't trigger it). */
 export const POST: RequestHandler = async ({ request, cookies }) => {
   const next = (await request.formData()).get("next");
   clearSessionCookie(cookies);

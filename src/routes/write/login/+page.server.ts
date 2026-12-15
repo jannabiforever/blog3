@@ -16,7 +16,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-  /** Fallback: sign in by pasting BLOG_PUBLISH_TOKEN. */
   default: async ({ request, cookies }) => {
     const token = (await request.formData()).get("token");
     const result = checkToken(

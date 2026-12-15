@@ -14,10 +14,6 @@ import type { RequestHandler } from "./$types";
 
 export const prerender = false;
 
-/**
- * Step 1 of "Sign in with GitHub": remember where to return (`?next=`), then
- * send the browser to GitHub with a one-time `state` to check on return.
- */
 export const GET: RequestHandler = async ({ url, cookies }) => {
   const app = githubApp(env);
   if (!app) error(503, "Sign in with GitHub isn't set up on this site");

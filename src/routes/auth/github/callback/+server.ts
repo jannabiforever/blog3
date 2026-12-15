@@ -17,11 +17,9 @@ import type { RequestHandler } from "./$types";
 
 export const prerender = false;
 
-/** Step 2: GitHub sends the browser back here with a `code`. */
 export const GET: RequestHandler = async ({ url, cookies }) => {
   const next = safeNext(cookies.get(NEXT_COOKIE));
   const toWrite = next.startsWith("/write");
-  // Editor sign-ins show the error on the editor's sign-in page; readers just go back.
   function fail(message: string): never {
     redirect(303, toWrite ? `/write/login?error=${encodeURIComponent(message)}` : next);
   }

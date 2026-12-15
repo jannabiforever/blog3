@@ -8,7 +8,6 @@
   const isArchive = $derived(path.startsWith("/archive"));
   const isAbout = $derived(path.startsWith("/about"));
 
-  // Single flag gates the whole feature (see config.ts newsletter).
   const subscribeEnabled = site.newsletter.username.length > 0;
 
   const nav =

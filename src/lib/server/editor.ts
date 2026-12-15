@@ -1,12 +1,6 @@
 import matter from "gray-matter";
 import type { Frontmatter } from "./frontmatter";
 
-/**
- * Converts between the web editor's form fields and a post's raw Markdown
- * (YAML frontmatter + body) — the same format as `src/post/*.md` files, so a
- * post written in the editor could be dropped into the repo unchanged.
- */
-
 export interface EditorFields {
   slug: string;
   title: string;
@@ -50,12 +44,10 @@ export function fieldsFromForm(form: FormData): EditorFields {
     coverCaption: get("coverCaption"),
     featured: form.get("featured") === "on",
     draft: form.get("draft") === "on",
-    // Keep the body's own whitespace; only normalise line endings.
     body: str(form.get("body")).replace(/\r\n/g, "\n"),
   };
 }
 
-/** Build the raw Markdown. Empty optional fields are left out of the frontmatter. */
 export function fieldsToMarkdown(f: EditorFields): string {
   const data: Partial<Record<keyof Frontmatter, string | boolean>> = {
     title: f.title,
@@ -74,7 +66,6 @@ export function fieldsToMarkdown(f: EditorFields): string {
   return matter.stringify(body, data);
 }
 
-/** Load an existing post's raw Markdown back into editor fields. */
 export function markdownToFields(slug: string, raw: string): EditorFields {
   const { data, content } = matter(raw, {});
   const date = data.date instanceof Date ? data.date.toISOString().slice(0, 10) : str(data.date);

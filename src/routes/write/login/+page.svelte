@@ -19,7 +19,6 @@
   <h1 class="font-serif text-[30px] leading-[1.2] font-medium tracking-[-0.02em]">Sign in</h1>
 
   {#if data.github}
-    <!-- A plain link: the GitHub hop is a full-page redirect, not a client-side route. -->
     <a
       href="{resolve('/auth/github')}?next=/write"
       data-sveltekit-reload

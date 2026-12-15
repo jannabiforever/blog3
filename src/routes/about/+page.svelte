@@ -3,18 +3,12 @@
   import Eyebrow from "$lib/components/Eyebrow.svelte";
   import Figure from "$lib/components/Figure.svelte";
 
-  // All portraits in the assets folder, optimized at build time by
-  // @sveltejs/enhanced-img (avif/webp + responsive sizes). Drop more files in
-  // to extend the rotation; with none present the placeholder below shows.
   const portraitModules = import.meta.glob<{ default: string }>(
     "/src/lib/assets/portraits/*.{avif,gif,heic,heif,jpeg,jpg,png,tiff,webp,AVIF,GIF,HEIC,HEIF,JPEG,JPG,PNG,TIFF,WEBP}",
     { eager: true, query: { enhanced: true } },
   );
   const portraits = Object.values(portraitModules).map((m) => m.default);
 
-  // Cycle through them across visits SSR renders the first, then on
-  // mount we show the stored index and advance it so the next load steps on.
-  // onMount (not $effect) so it runs exactly once per visit — no double-step.
   let index = $state(0);
   onMount(() => {
     if (portraits.length <= 1) return;
@@ -35,7 +29,6 @@
 </svelte:head>
 
 <main class="wrap max-w-180 font-serif text-[18px] leading-[1.7] text-body">
-  <!-- Section 1 — Intro -->
   <section class="animate-fade-up pt-18">
     <Eyebrow tone="meta" tracking="0.18em" mb={26}>About</Eyebrow>
 

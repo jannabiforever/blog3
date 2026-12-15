@@ -4,16 +4,6 @@ import { checkBearer } from "$lib/server/auth";
 import { MAX_POST_BYTES, PublishError, publishPost, unpublishPost } from "$lib/server/publish";
 import type { RequestHandler } from "./$types";
 
-/**
- * Owner-only publishing API (the web editor at `/write` does the same thing
- * from the browser).
- *
- *   PUT    /api/posts/<slug>   body: the post's raw Markdown (frontmatter + body)
- *   DELETE /api/posts/<slug>
- *
- * Both require `Authorization: Bearer <BLOG_PUBLISH_TOKEN>`. See
- * `scripts/blog.mjs` for a CLI wrapper.
- */
 export const prerender = false;
 
 function authorize(request: Request) {

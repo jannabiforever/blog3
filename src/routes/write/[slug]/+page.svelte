@@ -7,7 +7,6 @@
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
-  // Seeded once from the server (or from a failed save's echo); the inputs own it after that.
   // svelte-ignore state_referenced_locally
   let fields = $state({ ...(form?.fields ?? data.fields) });
   // svelte-ignore state_referenced_locally
@@ -22,7 +21,6 @@
 
   const saved = $derived(page.url.searchParams.has("saved") && !dirty && !form?.error);
 
-  /** "Hello, World!" → "hello-world". Non-Latin titles give "", so type the slug yourself. */
   function slugify(text: string): string {
     return text
       .normalize("NFKD")
@@ -33,7 +31,6 @@
       .slice(0, 100);
   }
 
-  // Read the input itself: this can run before `bind:value` has updated `fields.title`.
   function onTitleInput(event: Event & { currentTarget: HTMLInputElement }) {
     if (data.isNew && !slugTouched) fields.slug = slugify(event.currentTarget.value);
   }
@@ -198,7 +195,6 @@
           <p role="alert" class="text-[14px] text-red-700">{previewError}</p>
         {:else}
           <Prose>
-            <!-- Rendered server-side from the owner's own Markdown. -->
             <!-- eslint-disable-next-line svelte/no-at-html-tags -->
             {@html previewHtml}
           </Prose>

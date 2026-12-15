@@ -4,7 +4,6 @@ import type { RequestHandler } from "./$types";
 
 export const prerender = false;
 
-/** Live preview for the editor: Markdown body in, the post's HTML out. */
 export const POST: RequestHandler = async ({ request }) => {
   const body = (await request.formData()).get("body");
   return json({ html: await renderMarkdown(typeof body === "string" ? body : "") });

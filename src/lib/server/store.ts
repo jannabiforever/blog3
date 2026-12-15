@@ -4,17 +4,6 @@ import { dev } from "$app/environment";
 import { getStore } from "@netlify/blobs";
 import type { ReactionDoc } from "./reactions";
 
-/**
- * Storage for posts published at runtime (through `/api/posts/[slug]`).
- *
- * Production: a Netlify Blobs store, one blob per post (key = slug, value =
- * the raw Markdown including frontmatter). Strong consistency so a post is
- * readable the moment the publish request returns.
- *
- * `pnpm dev`: a gitignored `.runtime-posts/` folder, so the API can be tried
- * locally without a Netlify environment.
- */
-
 export interface StoredPost {
   slug: string;
   raw: string;
@@ -77,10 +66,6 @@ export const getRuntimePost = (slug: string) => store().get(slug);
 export const putRuntimePost = (slug: string, raw: string) => store().set(slug, raw);
 export const deleteRuntimePost = (slug: string) => store().delete(slug);
 
-// ---------------------------------------------------------------------------
-// Reactions: one JSON document per post slug (see ./reactions).
-// ---------------------------------------------------------------------------
-
 const reactionBlobs = () => getStore({ name: "reactions", consistency: "strong" });
 const reactionFiles = () => fileStore(".runtime-posts/.reactions");
 
@@ -92,11 +77,6 @@ export async function getReactions(slug: string): Promise<ReactionDoc | null> {
   return (await reactionBlobs().get(slug, { type: "json" })) as ReactionDoc | null;
 }
 
-/**
- * Read-modify-write a post's reactions. In production this uses the blob's
- * ETag as a compare-and-swap, retrying if someone else reacted in between,
- * so two simultaneous clicks can't overwrite each other.
- */
 export async function updateReactions(
   slug: string,
   change: (doc: ReactionDoc) => ReactionDoc,
