@@ -1,7 +1,7 @@
 import { purgePostsCache } from "./cache";
 import { isValidSlug, parsePostSource, type ParsedPost } from "./post-source";
 import { fileSlugs } from "./posts";
-import { deleteRuntimePost, getRuntimePost, putRuntimePost } from "./store";
+import { deleteReactions, deleteRuntimePost, getRuntimePost, putRuntimePost } from "./store";
 
 /**
  * Publish/delete runtime posts. Shared by the HTTP API (`/api/posts/[slug]`)
@@ -61,5 +61,6 @@ export async function unpublishPost(slug: string): Promise<{ cachePurged: boolea
   checkSlug(slug);
   if ((await getRuntimePost(slug)) === null) throw new PublishError(404, "No such runtime post");
   await deleteRuntimePost(slug);
+  await deleteReactions(slug);
   return { cachePurged: await purgePostsCache() };
 }

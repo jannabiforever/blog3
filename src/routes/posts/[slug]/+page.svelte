@@ -5,6 +5,7 @@
   import Figure from "$lib/components/Figure.svelte";
   import Prose from "$lib/components/Prose.svelte";
   import PostNav from "$lib/components/PostNav.svelte";
+  import Reactions from "$lib/components/Reactions.svelte";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -70,6 +71,8 @@
       </Prose>
     </article>
   {/key}
+
+  <Reactions slug={meta.slug} />
 
   <PostNav prev={data.prev} next={data.next} />
 </main>

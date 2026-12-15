@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { dev } from "$app/environment";
 import { getStore } from "@netlify/blobs";
+import type { ReactionDoc } from "./reactions";
 
 /**
  * Storage for posts published at runtime (through `/api/posts/[slug]`).
@@ -77,3 +78,52 @@ export async function listRuntimePosts(): Promise<StoredPost[]> {
 export const getRuntimePost = (slug: string) => store().get(slug);
 export const putRuntimePost = (slug: string, raw: string) => store().set(slug, raw);
 export const deleteRuntimePost = (slug: string) => store().delete(slug);
+
+// ---------------------------------------------------------------------------
+// Reactions: one JSON document per post slug (see ./reactions).
+// ---------------------------------------------------------------------------
+
+const REACTIONS_STORE = "reactions";
+
+export async function getReactions(slug: string): Promise<ReactionDoc | null> {
+  if (dev) {
+    const raw = await fileStore(".runtime-posts/.reactions").get(slug);
+    return raw === null ? null : (JSON.parse(raw) as ReactionDoc);
+  }
+  const store = getStore({ name: REACTIONS_STORE, consistency: "strong" });
+  return (await store.get(slug, { type: "json" })) as ReactionDoc | null;
+}
+
+/**
+ * Read-modify-write a post's reactions. In production this uses the blob's
+ * ETag as a compare-and-swap, retrying if someone else reacted in between,
+ * so two simultaneous clicks can't overwrite each other.
+ */
+export async function updateReactions(
+  slug: string,
+  change: (doc: ReactionDoc) => ReactionDoc,
+): Promise<ReactionDoc> {
+  if (dev) {
+    const files = fileStore(".runtime-posts/.reactions");
+    const raw = await files.get(slug);
+    const next = change(raw === null ? {} : (JSON.parse(raw) as ReactionDoc));
+    await files.set(slug, JSON.stringify(next));
+    return next;
+  }
+
+  const store = getStore({ name: REACTIONS_STORE, consistency: "strong" });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const current = await store.getWithMetadata(slug, { type: "json" });
+    const next = change((current?.data as ReactionDoc | undefined) ?? {});
+    const result = current?.etag
+      ? await store.setJSON(slug, next, { onlyIfMatch: current.etag })
+      : await store.setJSON(slug, next, { onlyIfNew: true });
+    if (result.modified) return next;
+  }
+  throw new Error("Too many simultaneous reactions; try again");
+}
+
+export async function deleteReactions(slug: string): Promise<void> {
+  if (dev) return fileStore(".runtime-posts/.reactions").delete(slug);
+  await getStore({ name: REACTIONS_STORE, consistency: "strong" }).delete(slug);
+}

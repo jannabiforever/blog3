@@ -1,6 +1,6 @@
 import { redirect } from "@sveltejs/kit";
 import { parsePostSource } from "$lib/server/post-source";
-import { SESSION_COOKIE } from "$lib/server/session";
+import { clearSessionCookie } from "$lib/server/session";
 import { listRuntimePosts } from "$lib/server/store";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -27,7 +27,7 @@ export const load: PageServerLoad = async () => {
 
 export const actions: Actions = {
   logout: async ({ cookies }) => {
-    cookies.delete(SESSION_COOKIE, { path: "/" });
+    clearSessionCookie(cookies);
     redirect(303, "/write/login");
   },
 };

@@ -3,7 +3,9 @@ declare global {
   namespace App {
     // interface Error {}
     interface Locals {
-      /** Signed in to the web editor (see $lib/server/session). Only set under /write. */
+      /** Whoever is signed in with GitHub (or the owner, via the token). */
+      user: import("$lib/server/session").SessionUser | null;
+      /** The signed-in user is the blog's owner (may use /write). */
       owner: boolean;
     }
     // interface PageData {}
