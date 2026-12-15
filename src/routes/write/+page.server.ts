@@ -21,7 +21,7 @@ export const load: PageServerLoad = async () => {
       return { slug, title: slug, date: "", draft: false, error };
     }
   });
-  posts.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  posts.sort((a, b) => b.date.localeCompare(a.date));
   return { posts };
 };
 

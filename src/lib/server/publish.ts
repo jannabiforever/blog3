@@ -33,7 +33,6 @@ export function checkSlug(slug: string) {
 }
 
 export interface PublishResult {
-  slug: string;
   parsed: ParsedPost;
   created: boolean;
   cachePurged: boolean;
@@ -54,7 +53,7 @@ export async function publishPost(slug: string, raw: string): Promise<PublishRes
 
   const created = (await getRuntimePost(slug)) === null;
   await putRuntimePost(slug, raw);
-  return { slug, parsed, created, cachePurged: await purgePostsCache() };
+  return { parsed, created, cachePurged: await purgePostsCache() };
 }
 
 export async function unpublishPost(slug: string): Promise<{ cachePurged: boolean }> {

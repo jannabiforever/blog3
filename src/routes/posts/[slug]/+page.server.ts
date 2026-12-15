@@ -10,14 +10,12 @@ export const prerender = false;
 export const load: PageServerLoad = async ({ params, setHeaders }) => {
   const posts = await getAllPosts();
   const index = posts.findIndex((p) => p.slug === params.slug);
-  if (index === -1) throw error(404, `Post “${params.slug}” not found`);
+  if (index === -1) error(404, `Post “${params.slug}” not found`);
 
   const meta = posts[index];
   // Runtime posts have no compiled component; their body ships as HTML.
   const html = meta.source === "runtime" ? await getRuntimePostHtml(meta.slug) : null;
-  if (meta.source === "runtime" && html === null) {
-    throw error(404, `Post “${params.slug}” not found`);
-  }
+  if (meta.source === "runtime" && html === null) error(404, `Post “${params.slug}” not found`);
 
   setHeaders(postsCacheHeaders);
   return {

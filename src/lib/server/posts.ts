@@ -67,7 +67,7 @@ export async function getAllPosts(): Promise<PostMeta[]> {
   const [files, runtime] = await Promise.all([getFilePosts(), getRuntimePosts()]);
   return [...files, ...runtime]
     .filter((post) => !post.draft)
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 /** Rendered HTML body of a runtime post, or null if it doesn't exist. */

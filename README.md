@@ -81,7 +81,7 @@ src/
 ├─ app.html                 Google Fonts (Newsreader / IBM Plex Sans / IBM Plex Mono)
 ├─ lib/
 │  ├─ config.ts             Site identity, nav, social — all editable copy
-│  ├─ types.ts              PostFrontmatter / PostMeta / YearGroup
+│  ├─ types.ts              PostMeta / PostModule / YearGroup
 │  ├─ server/posts.ts       getAllPosts() — Effect-validated frontmatter (server-only)
 │  ├─ utils/{date,group}.ts shortDate / dottedDate / year / groupByYear
 │  └─ components/

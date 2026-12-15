@@ -42,7 +42,6 @@ export const site = {
    * warrant a newsletter — re-enable by restoring the handle ("jungini1226").
    */
   newsletter: {
-    provider: "buttondown",
     username: "",
   },
 } as const;

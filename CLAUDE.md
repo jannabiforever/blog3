@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-`yujungin.com` (`yujungin.com`) — a personal, editorial-style tech blog. SvelteKit (Svelte 5 runes) + mdsvex, fully prerendered to a static site, deployed on Netlify. Package manager is **pnpm** (Node 22).
+`yujungin.com` (`yujungin.com`) — a personal, editorial-style tech blog. SvelteKit (Svelte 5 runes) + mdsvex, mostly prerendered, deployed on Netlify. Package manager is **pnpm** (Node 22).
 
 ## Commands
 
@@ -41,7 +41,7 @@ It lives under `$lib/server` specifically so **Effect (the validator) never ente
 **Frontmatter is an enforced contract** (`src/lib/server/frontmatter.ts`, Effect Schema). A bad/missing field fails the **build** loudly, naming the file and field — and the same `decodeFrontmatter` is exercised in `frontmatter.test.ts` against every real post, so CI catches it too.
 
 - Required: `title`, `date`, `category`, `excerpt`.
-- Optional: `readTime`, `featured`, `coverCaption`, `cover`, `draft`.
+- Optional: `readTime`, `featured`, `coverCaption`, `coverImage`, `draft`.
 - `date` **must be a quoted ISO string** (`date: "2026-06-14"`). Unquoted, YAML parses it as a Date and the string-pattern check fails.
 - `readTime` is auto-estimated (~200 wpm from the body) when omitted; the field is an override only.
 
@@ -65,5 +65,5 @@ See `README.md` for the full file tree and the authoring workflow, and `CONTENT.
 
 - **Adding a post**: either drop a `.md` in `src/post/` (filename minus `.md` = URL slug), commit, push; or publish it live with `BLOG_PUBLISH_TOKEN=… pnpm blog publish my-post.md`. No registration step.
 - **pnpm only** — CI uses `--frozen-lockfile`; don't introduce an npm/yarn lockfile.
-- **`types.ts` duplicates the schema.** `PostFrontmatter` in `src/lib/types.ts` is hand-kept in sync with the Effect schema in `frontmatter.ts`. When you add a frontmatter field, update **both** (the schema is the source of truth at runtime; the interface is what TS/components see).
+- **The schema is the only frontmatter type.** `PostMeta` in `src/lib/types.ts` extends the `Frontmatter` type derived from the Effect schema (a type-only import, so Effect stays server-side). Add a field in `frontmatter.ts` and every consumer sees it.
 - **CI/CD** (`.github/workflows/ci.yml`): `validate` runs on every push/PR; `deploy` runs only on `main` and ships via the Netlify CLI. Netlify's own Git auto-builds are intentionally disabled so the two don't race — don't re-enable them.

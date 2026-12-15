@@ -21,10 +21,10 @@ export const prerender = false;
 export const GET: RequestHandler = async ({ url, cookies }) => {
   const next = safeNext(cookies.get(NEXT_COOKIE));
   const toWrite = next.startsWith("/write");
-  const fail = (message: string): never => {
-    // Editor sign-ins show the error on the editor's sign-in page; readers just go back.
+  // Editor sign-ins show the error on the editor's sign-in page; readers just go back.
+  function fail(message: string): never {
     redirect(303, toWrite ? `/write/login?error=${encodeURIComponent(message)}` : next);
-  };
+  }
 
   const app = githubApp(env);
   const secret = env.BLOG_PUBLISH_TOKEN;
@@ -44,14 +44,14 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 
   let user: { id: number; login: string };
   try {
-    user = await githubUser(app!, code!, `${url.origin}${CALLBACK_PATH}`);
+    user = await githubUser(app, code, `${url.origin}${CALLBACK_PATH}`);
   } catch (e) {
     fail(e instanceof Error ? e.message : "GitHub sign-in failed.");
   }
 
-  setSessionCookie(cookies, secret!, user!, !dev);
-  if (toWrite && user!.id !== site.ownerGithubId) {
-    fail(`@${user!.login} can react to posts, but only the blog's owner can write here.`);
+  setSessionCookie(cookies, secret, user, !dev);
+  if (toWrite && user.id !== site.ownerGithubId) {
+    fail(`@${user.login} can react to posts, but only the blog's owner can write here.`);
   }
   redirect(303, next);
 };

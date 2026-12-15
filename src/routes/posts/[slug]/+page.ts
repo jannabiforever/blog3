@@ -18,7 +18,7 @@ export const load: PageLoad = async ({ params, data }) => {
   if (data.meta.source === "runtime") return { ...data, content: null };
 
   const importer = posts[`/src/post/${params.slug}.md`];
-  if (!importer) throw error(404, `Post “${params.slug}” not found`);
+  if (!importer) error(404, `Post “${params.slug}” not found`);
 
   const mod = await importer();
   return { ...data, content: mod.default };
