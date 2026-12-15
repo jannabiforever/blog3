@@ -68,8 +68,13 @@
   function grow() {
     const el = body();
     if (!el) return;
+    // Collapsing to "auto" to measure briefly shortens the page, and the browser clamps the
+    // scroll to the top. Hold the page's height while measuring so the view stays put.
+    const page = document.documentElement;
+    page.style.minHeight = `${page.scrollHeight}px`;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
+    page.style.minHeight = "";
   }
   $effect(() => {
     void fields.body;
