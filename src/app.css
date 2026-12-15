@@ -63,6 +63,48 @@
   }
 }
 
+/* Dark palette. The inline script in app.html resolves the reader's choice
+   (light / dark / system) to data-theme before first paint. Tailwind v4
+   utilities read these variables, so overriding them re-themes everything. */
+:root {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #14121b;
+  --color-surface: #1c1925;
+  --color-ink: #ece9f5;
+  --color-body: #d9d5e4;
+
+  --color-secondary: #b4aec4;
+  --color-secondary-2: #ada7bd;
+  --color-secondary-3: #a6a0b6;
+  --color-muted: #a39db4;
+  --color-muted-2: #968fa8;
+  --color-muted-3: #8c869d;
+  --color-faint: #857f96;
+  --color-faint-2: #7f7990;
+  --color-faint-3: #78728a;
+
+  --color-hair: #2c2839;
+  --color-hair-list: #2a2636;
+  --color-hair-archive: #282434;
+  --color-fig-border: #2f2a3d;
+  --color-rule: #4a4460;
+
+  --color-accent: #a58bff;
+  --color-avatar-bg: #2a2440;
+  --color-avatar-border: #3a3256;
+  --color-subscribe-border: #3a3450;
+  --color-selection: #3d3366;
+
+  --color-inline-code: #2a2538;
+  --color-stripe-a: #1f1c2a;
+  --color-stripe-b: #24202f;
+  --color-quote: #e2deee;
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;

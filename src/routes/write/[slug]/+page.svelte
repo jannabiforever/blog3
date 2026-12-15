@@ -216,7 +216,7 @@
       {:else if saved}
         <span class="text-[14px] text-muted">Saved.</span>
       {/if}
-      <button class="{button} bg-accent text-white" disabled={saving}>
+      <button class="{button} bg-accent text-bg" disabled={saving}>
         {saving ? "Saving…" : data.isNew ? "Publish" : "Update"}
       </button>
     </div>

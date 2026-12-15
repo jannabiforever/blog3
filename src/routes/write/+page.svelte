@@ -21,7 +21,7 @@
       <form method="post" action="?/logout">
         <button class="{button} text-muted hover:text-ink">Sign out</button>
       </form>
-      <a href={resolve("/write/[slug]", { slug: "new" })} class="{button} bg-accent text-white">
+      <a href={resolve("/write/[slug]", { slug: "new" })} class="{button} bg-accent text-bg">
         New post
       </a>
     </div>

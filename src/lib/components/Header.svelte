@@ -2,6 +2,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { site } from "$lib/config";
+  import ThemeToggle from "./ThemeToggle.svelte";
 
   const path = $derived(page.url.pathname);
   const isHome = $derived(path === "/");
@@ -38,6 +39,7 @@
           Subscribe
         </a>
       {/if}
+      <ThemeToggle />
     </nav>
   </div>
 </header>

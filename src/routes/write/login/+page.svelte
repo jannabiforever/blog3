@@ -22,7 +22,7 @@
     <a
       href="{resolve('/auth/github')}?next=/write"
       data-sveltekit-reload
-      class="{pill} mt-8 inline-flex items-center justify-center gap-2.5 bg-ink text-white hover:bg-body"
+      class="{pill} mt-8 inline-flex items-center justify-center gap-2.5 bg-ink text-bg hover:bg-body"
     >
       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
         <path
@@ -50,7 +50,7 @@
         required
         class="rounded-full border border-subscribe-border bg-surface px-4 py-2.5 font-mono text-[13px] text-ink focus:border-accent focus:outline-none"
       />
-      <button class="{pill} bg-accent text-white">Sign in</button>
+      <button class="{pill} bg-accent text-bg">Sign in</button>
     </form>
   </details>
 </main>
