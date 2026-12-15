@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoFrame, mapF, place } from "./space";
+import { VIEW, mapF, place } from "./space";
 
 describe("spacetime placement", () => {
   it("spaces posts evenly in t, by order alone", () => {
@@ -26,7 +26,21 @@ describe("spacetime placement", () => {
     expect(mapF(3, 1, { t: 3, x: 1, eta: 0.4, s: 2 })).toEqual([0, 0]);
   });
 
-  it("keeps the frame finite for a universe with one post", () => {
-    expect(autoFrame(place(1, 0), 0)).toEqual({ eta: 0, s: 4 });
+  it("shows a post's nearest neighbour inside the diamond, unboosted, in every universe", () => {
+    expect(VIEW.eta).toBe(0);
+    for (const universe of [1, 2, 3, 4]) {
+      for (const count of [2, 3, 40]) {
+        const events = place(count, universe);
+        events.forEach((p, i) => {
+          const near = Math.min(
+            ...events
+              .filter((_, j) => j !== i)
+              .map((q) => Math.hypot(...mapF(q.t, q.x, { ...p, ...VIEW }))),
+          );
+          expect(near).toBeGreaterThan(0.3);
+          expect(near).toBeLessThan(0.85);
+        });
+      }
+    }
   });
 });
