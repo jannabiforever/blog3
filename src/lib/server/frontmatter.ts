@@ -7,7 +7,8 @@ export const Frontmatter = Schema.Struct({
       message: () => 'must be an ISO date string like "2026-06-14" (quote it in YAML)',
     }),
   ),
-  category: Schema.String,
+  // one tag, or several ("category: [물리, 수학]"); the first decides the post's home universe
+  category: Schema.Union(Schema.String, Schema.NonEmptyArray(Schema.String)),
   excerpt: Schema.String,
   readTime: Schema.optional(Schema.String),
   featured: Schema.optional(Schema.Boolean),

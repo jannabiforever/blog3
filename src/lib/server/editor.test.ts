@@ -1,3 +1,4 @@
+import matter from "gray-matter";
 import { describe, expect, it } from "vitest";
 import { emptyFields, fieldsToMarkdown, markdownToFields } from "./editor";
 import { parsePostSource } from "./post-source";
@@ -24,5 +25,28 @@ describe("editor markdown", () => {
 
   it("round-trips through markdownToFields", () => {
     expect(markdownToFields("hello", fieldsToMarkdown(fields))).toEqual(fields);
+  });
+});
+
+describe("tags in the editor", () => {
+  it("round-trips several tags as a YAML list", () => {
+    const raw = fieldsToMarkdown({
+      ...emptyFields("2026-12-15"),
+      title: "t",
+      category: "물리, 수학",
+      body: "b",
+    });
+    expect(matter(raw, {}).data.category).toEqual(["물리", "수학"]);
+    expect(markdownToFields("s", raw).category).toBe("물리, 수학");
+  });
+
+  it("keeps a single tag a plain string", () => {
+    const raw = fieldsToMarkdown({
+      ...emptyFields("2026-12-15"),
+      title: "t",
+      category: "개발",
+      body: "b",
+    });
+    expect(matter(raw, {}).data.category).toBe("개발");
   });
 });

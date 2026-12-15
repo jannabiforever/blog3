@@ -1,7 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { getAllPosts, getRuntimePostHtml } from "$lib/server/posts";
 import { postsCacheHeaders } from "$lib/server/cache";
-import { universeOf } from "$lib/universes";
+import { homeUniverseOf, universesOf } from "$lib/universes";
 import type { PageServerLoad } from "./$types";
 
 export const prerender = false;
@@ -18,10 +18,10 @@ export const load: PageServerLoad = async ({ params, setHeaders }) => {
   ]);
   if (meta.source === "runtime" && html === null) error(404, `Post “${params.slug}” not found`);
 
-  // Prev/next and the mini diagram stay inside this post's universe, oldest first.
-  const universe = universeOf(meta.category);
+  // Prev/next and the mini diagram stay inside this post's home universe, oldest first.
+  const universe = homeUniverseOf(meta.category);
   const siblings = all
-    .filter((p) => universeOf(p.category).key === universe.key)
+    .filter((p) => universesOf(p.category).includes(universe))
     .reverse()
     .map((p) => ({ slug: p.slug, title: p.title, titleEn: p.en?.title, date: p.date }));
   const index = siblings.findIndex((p) => p.slug === meta.slug);

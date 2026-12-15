@@ -50,6 +50,7 @@ It lives under `$lib/server` specifically so **Effect (the validator) never ente
 
 - Required: `title`, `date`, `category`, `excerpt`.
 - Optional: `readTime`, `featured`, `coverCaption`, `coverImage`, `draft`.
+- `category` is one tag or a list (`category: [물리, 수학]`). Read it through `categoriesOf` / `universesOf` (`src/lib/universes.ts`): a post appears in every universe its tags map to, and the first tag's is its home (prev/next, mini diagram). The editor toggles universe tags and keeps them comma-separated in its form.
 - `date` **must be a quoted ISO string** (`date: "2026-06-14"`). Unquoted, YAML parses it as a Date and the string-pattern check fails.
 - `readTime` is auto-estimated (~200 wpm from the body) when omitted; the field is an override only.
 

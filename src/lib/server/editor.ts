@@ -1,10 +1,12 @@
 import matter from "gray-matter";
+import { categoriesOf } from "../universes";
 import type { Frontmatter } from "./frontmatter";
 
 export interface EditorFields {
   slug: string;
   title: string;
   date: string;
+  /** Tags, comma-separated ("물리, 수학"). */
   category: string;
   excerpt: string;
   readTime: string;
@@ -56,10 +58,11 @@ export function fieldsFromForm(form: FormData): EditorFields {
 }
 
 export function fieldsToMarkdown(f: EditorFields): string {
-  const data: Partial<Record<keyof Frontmatter, string | boolean>> = {
+  const tags = categoriesOf(f.category.split(","));
+  const data: Partial<Record<keyof Frontmatter, string | string[] | boolean>> = {
     title: f.title,
     date: f.date,
-    category: f.category,
+    category: tags.length === 1 ? tags[0] : tags,
     excerpt: f.excerpt,
   };
   if (f.readTime) data.readTime = f.readTime;
@@ -91,7 +94,9 @@ export function markdownToFields(
     slug,
     title: str(data.title),
     date,
-    category: str(data.category),
+    category: Array.isArray(data.category)
+      ? categoriesOf(data.category.map(str)).join(", ")
+      : str(data.category),
     excerpt: str(data.excerpt),
     readTime: str(data.readTime),
     coverImage: str(data.coverImage),
