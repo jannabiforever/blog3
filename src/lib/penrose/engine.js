@@ -23,10 +23,19 @@ const NRM = {
 const HOME = 0;
 const STRANDS = [-1, -0.62, -0.3, 0, 0.3, 0.62, 1];
 const FONT = '"Pretendard", system-ui, sans-serif';
+// a strand's glow: its spread (px), and [extra width, share of the peak] for each halo stroke
+const GLOW = 3;
+const HALO = [
+  [13, 0.15],
+  [8, 0.4],
+  [4, 0.38],
+];
 
 /**
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
+ * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
+ * @param {boolean} [o.perf] show frame timings in the corner (the page's ?perf)
  * @param {string} o.title the site name, written on Main
  * @param {{ slug: string, title: string, date: string, universe: number }[]} o.posts universe is 1..4
  * @param {(lang: "ko" | "en") => { names: string[], copyright: string, newPost: string, signIn: string, label: string }} o.strings
@@ -43,7 +52,9 @@ const dpr = () => Math.min(2, devicePixelRatio || 1);
 
 export function createPenrose(o) {
   const cv = o.canvas;
-  const ctx = cv.getContext("2d");
+  const stage = o.stage;
+  const main = cv.getContext("2d");
+  let ctx = main; // where the scene is painted: the screen, or the still layer
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let me = o.me;
   // the one line under the copyright: write for the owner, sign in for a guest
@@ -66,8 +77,12 @@ export function createPenrose(o) {
   let goal = { ...st };
   let cur = -1;
   let uni = 0;
+  // the canvas is only the diamond's bounding square (W = H); SW x SH is the whole stage
   let W = 0;
   let H = 0;
+  let SW = 0;
+  let SH = 0;
+  let D = 0;
   let k = 1;
   let cx = 0;
   let cy = 0;
@@ -94,6 +109,7 @@ export function createPenrose(o) {
   const catName = (c) => S.names[c];
   const params = [];
   for (let a = -1.565; a <= 1.565; a += 0.014) params.push(Math.tan(a) * 4);
+  const PARAMS = Float64Array.from(params);
 
   function diamondPath() {
     ctx.beginPath();
@@ -104,15 +120,20 @@ export function createPenrose(o) {
     ctx.closePath();
   }
 
-  function curve(f) {
+  // One lattice line: c is its fixed coordinate (as an offset from the view, in units of st.s) and
+  // the other coordinate runs over PARAMS. Same points as mapF, without an array per point.
+  function gridLine(c, constT, ee, ei, inv) {
     ctx.beginPath();
-    let first = true;
-    for (const s of params) {
-      const [t, x] = f(s);
-      const [a, b] = px(...map(t, x));
-      if (first) ctx.moveTo(a, b);
-      else ctx.lineTo(a, b);
-      first = false;
+    for (let i = 0; i < PARAMS.length; i++) {
+      const s = PARAMS[i] * inv;
+      const dt = constT ? c : s;
+      const dx = constT ? s : c;
+      const U = Math.atan(ee * (dt - dx));
+      const V = Math.atan(ei * (dt + dx));
+      const a = cx + ((V - U) / 2) * k;
+      const b = cy - ((V + U) / 2) * k;
+      if (i) ctx.lineTo(a, b);
+      else ctx.moveTo(a, b);
     }
     ctx.stroke();
   }
@@ -129,26 +150,59 @@ export function createPenrose(o) {
     }
     g.putImageData(im, 0, 0);
   }
-  const grainPattern = ctx.createPattern(grain, "repeat");
-  const stars = Array.from({ length: 90 }, () => ({
-    X: (Math.random() * 2 - 1) * H2,
-    T: (Math.random() * 2 - 1) * H2,
-    a: Math.random(),
-  }));
+  const grainPattern = main.createPattern(grain, "repeat");
   const fade = (X, T) => {
     const r = (Math.abs(X) + Math.abs(T)) / H2;
     return Math.max(0, 1 - r * r);
   };
   const cl = (v) => Math.min(1, Math.max(0, v));
+  const stars = Array.from({ length: 90 }, () => {
+    const X = (Math.random() * 2 - 1) * H2;
+    const T = (Math.random() * 2 - 1) * H2;
+    // dim: how much of a star the vignette lets through, for when it is drawn over the still layer
+    const dim = 1 - 0.92 * cl((Math.hypot(X, T) / H2 - 0.35) / 0.67);
+    return { X, T, a: Math.random(), f: fade(X, T) * 0.5, dim };
+  });
+  function drawStars(over) {
+    for (const s of stars) {
+      const tw = 0.35 + 0.35 * Math.sin(clock * 0.8 + s.a * 20);
+      ctx.fillStyle = `rgba(235,229,220,${(tw * s.f * (over ? s.dim : 1)).toFixed(3)})`;
+      ctx.fillRect(cx + s.X * k, cy - s.T * k, 1.2, 1.2);
+    }
+  }
+
+  // While nothing moves, everything but the twinkle, the ring's pulse and the grain is painted
+  // once into this layer and copied to the screen each frame.
+  const layer = document.createElement("canvas");
+  const lctx = layer.getContext("2d");
+  let layerKey = null;
+  let gen = 0; // bumped whenever a texture or a string changes
+  const settled = () =>
+    !warp &&
+    !trip &&
+    !drag &&
+    !dive &&
+    !springing &&
+    st.t === goal.t &&
+    st.x === goal.x &&
+    st.eta === goal.eta &&
+    st.s === goal.s;
+  const stillKey = () => `${st.t},${st.x},${st.eta},${st.s},${uni},${cur},${hoverDir},${me},${gen}`;
 
   function resize() {
-    const r = cv.getBoundingClientRect();
+    const r = stage.getBoundingClientRect();
     const d = dpr();
-    W = r.width;
-    H = r.height;
-    cv.width = W * d;
-    cv.height = H * d;
-    ctx.setTransform(d, 0, 0, d, 0, 0);
+    if (r.width === SW && r.height === SH && d === D) return;
+    SW = r.width;
+    SH = r.height;
+    D = d;
+    W = H = Math.min(SW, SH);
+    cv.style.width = cv.style.height = `${W}px`;
+    for (const c of [cv, layer]) c.width = c.height = Math.round(W * d);
+    main.setTransform(d, 0, 0, d, 0, 0);
+    lctx.setTransform(d, 0, 0, d, 0, 0);
+    sizeDive();
+    dropLabels();
     // on a phone the diamond is limited by the width: let it run nearly edge to edge
     const m = Math.min(W, H) < 640 ? 6 : 50;
     k = (Math.min(W, H) / 2 - m) / H2;
@@ -162,7 +216,63 @@ export function createPenrose(o) {
   // --- drawing ----------------------------------------------------------------
   function draw() {
     if (!W) return;
-    ctx.clearRect(0, 0, W, H);
+    const t0 = o.perf ? performance.now() : 0;
+    main.clearRect(0, 0, W, H);
+    if (settled()) {
+      const key = stillKey();
+      if (key !== layerKey) {
+        ctx = lctx;
+        ctx.clearRect(0, 0, W, H);
+        scene(true);
+        ctx = main;
+        layerKey = key;
+      }
+      ctx.drawImage(layer, 0, 0, W, H);
+      drawStars(true);
+      if (cur >= 0) ring(...px(...map(posts[cur].t, posts[cur].x)), 1);
+    } else {
+      layerKey = null;
+      scene(false);
+    }
+
+    // film grain
+    const ox = (clock * 37) % 160;
+    const oy = (clock * 23) % 160;
+    ctx.save();
+    diamondPath();
+    ctx.clip();
+    ctx.translate(-ox, -oy);
+    ctx.fillStyle = grainPattern;
+    ctx.fillRect(ox, oy, W, H);
+    ctx.restore();
+    drawDive();
+    if (o.perf) drawPerf(performance.now() - t0);
+  }
+
+  // the selected post's photon ring around its dark core; it breathes, so it is never in the layer
+  function ring(a, b, lv) {
+    const pulse = (1 + 0.06 * Math.sin(clock * 2)) * (0.6 + 0.4 * lv);
+    ctx.globalAlpha = lv;
+    ctx.strokeStyle = "rgba(255,190,130,.9)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(a, b, 9 * pulse, 0, 7);
+    ctx.stroke();
+    ctx.fillStyle = "#050407";
+    ctx.beginPath();
+    ctx.arc(a, b, 6.5 * pulse, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,154,77,.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(a, b, 18 * pulse, 0, 7);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Everything inside and on the diamond. With still = true it leaves out what keeps moving at
+  // rest (stars, the ring), which draw() adds over the layer.
+  function scene(still) {
     ctx.save();
     diamondPath();
     ctx.clip();
@@ -173,12 +283,7 @@ export function createPenrose(o) {
     ctx.fillStyle = bgG;
     ctx.fillRect(0, 0, W, H);
     // faint stars, fixed in compactified space (they are "at infinity")
-    for (const s of stars) {
-      const [a, b] = px(s.X, s.T);
-      const tw = 0.35 + 0.35 * Math.sin(clock * 0.8 + s.a * 20);
-      ctx.fillStyle = `rgba(235,229,220,${(tw * fade(s.X, s.T) * 0.5).toFixed(3)})`;
-      ctx.fillRect(a, b, 1.2, 1.2);
-    }
+    if (!still) drawStars(false);
     // a uniform lattice in (t,x): it looks the same wherever the view is, so flights never thin it out
     ctx.globalCompositeOperation = "lighter";
     ctx.lineWidth = 0.8;
@@ -186,6 +291,9 @@ export function createPenrose(o) {
       const R2 = st.s * 40;
       const DT = 1;
       const DX = 0.7;
+      const ee = Math.exp(st.eta);
+      const ei = 1 / ee;
+      const inv = 1 / st.s;
       // far lines are thinned (every 3rd, 6th, 12th...); they sit squeezed at the edge anyway
       const keep = (n, d) => {
         if (d <= 3 * st.s) return true;
@@ -200,7 +308,7 @@ export function createPenrose(o) {
         const tt = gO.t + n * DT;
         if (!keep(n, Math.abs(tt - st.t))) continue;
         ctx.strokeStyle = n % 3 === 0 ? "rgba(150,170,255,.24)" : "rgba(150,170,255,.10)";
-        curve((s) => [tt, s + st.x]);
+        gridLine((tt - st.t) * inv, true, ee, ei, inv);
       }
       for (
         let j = Math.ceil((st.x - gO.x - R2) / DX);
@@ -210,7 +318,7 @@ export function createPenrose(o) {
         const xx = gO.x + j * DX;
         if (!keep(j, Math.abs(xx - st.x))) continue;
         ctx.strokeStyle = j % 2 === 0 ? "rgba(150,170,255,.24)" : "rgba(150,170,255,.10)";
-        curve((s) => [s + st.t, xx]);
+        gridLine((xx - st.x) * inv, false, ee, ei, inv);
       }
     }
     ctx.globalCompositeOperation = "source-over";
@@ -262,23 +370,7 @@ export function createPenrose(o) {
         ctx.beginPath();
         ctx.arc(a, b, R, 0, 7);
         ctx.fill();
-        const pulse = (1 + 0.06 * Math.sin(clock * 2)) * (0.6 + 0.4 * lv);
-        ctx.globalAlpha = lv;
-        ctx.strokeStyle = "rgba(255,190,130,.9)";
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(a, b, 9 * pulse, 0, 7);
-        ctx.stroke();
-        ctx.fillStyle = "#050407";
-        ctx.beginPath();
-        ctx.arc(a, b, 6.5 * pulse, 0, 7);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(255,154,77,.25)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(a, b, 18 * pulse, 0, 7);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
+        if (!still) ring(a, b, lv);
       }
       hits.push([a, b, p.i]);
     }
@@ -312,18 +404,6 @@ export function createPenrose(o) {
     ctx.globalAlpha = 1;
     ctx.letterSpacing = "0px";
     ctx.textBaseline = "alphabetic";
-
-    // film grain
-    const ox = (clock * 37) % 160;
-    const oy = (clock * 23) % 160;
-    ctx.save();
-    diamondPath();
-    ctx.clip();
-    ctx.translate(-ox, -oy);
-    ctx.fillStyle = grainPattern;
-    ctx.fillRect(ox, oy, W, H);
-    ctx.restore();
-    drawDive(); // last, unclipped: the ring grows past the diamond to fill the screen
   }
 
   // the camera rides the central strand's head, so the world translates with the light source
@@ -385,15 +465,24 @@ export function createPenrose(o) {
         const w = 1 - Math.abs(off) * 0.45;
         gr.addColorStop(0, "rgba(255,154,77,0)");
         gr.addColorStop(1, `rgba(255,205,160,${(0.85 * w).toFixed(3)})`);
-        ctx.strokeStyle = gr;
-        ctx.lineWidth = 1.1 + 0.9 * w;
-        ctx.shadowColor = "rgba(255,154,77,.9)";
-        ctx.shadowBlur = 12;
+        const lw = 1.1 + 0.9 * w;
         ctx.beginPath();
         pts.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+        // the glow: three wider, fainter strokes that add up to a soft falloff around the strand
+        // (a shadowBlur here costs a full blur per strand per frame)
+        const peak = (0.85 * w * 0.9 * lw) / (GLOW * 2.5066);
+        for (const [gw, ga] of HALO) {
+          const gg = ctx.createLinearGradient(t0, t1, h0, h1);
+          gg.addColorStop(0, "rgba(255,154,77,0)");
+          gg.addColorStop(1, `rgba(255,154,77,${(peak * ga).toFixed(4)})`);
+          ctx.strokeStyle = gg;
+          ctx.lineWidth = lw + gw;
+          ctx.stroke();
+        }
+        ctx.strokeStyle = gr;
+        ctx.lineWidth = lw;
         ctx.stroke();
         if (hd < 1) {
-          ctx.shadowBlur = 0;
           const g = ctx.createRadialGradient(h0, h1, 0, h0, h1, 9);
           g.addColorStop(0, `rgba(255,225,190,${(0.9 * w).toFixed(3)})`);
           g.addColorStop(1, "rgba(255,154,77,0)");
@@ -483,8 +572,67 @@ export function createPenrose(o) {
     return { tex, w, h, ox0, oy0, NX, NY, d: dpr(), v };
   }
 
+  // A label's picture depends only on its words and the screen, not on the view: it is laid out
+  // once per post and drawn the first time the label is actually seen.
+  const faces = new Map();
+  function dropLabels() {
+    for (const L of faces.values()) {
+      if (L.tex) L.tex.width = L.tex.height = 0; // give the pixels back now, not at the next GC
+      L.tex = null;
+    }
+    faces.clear();
+  }
+  function faceOf(p) {
+    const meta = `${catName(uni)} · ${p.date.replaceAll("-", ".")}`;
+    const id = `${p.slug}\n${meta}`;
+    let L = faces.get(id);
+    if (L) return L;
+    const tf = `600 17px ${FONT}`;
+    const mf = `12px ${FONT}`;
+    // a long title wraps on a narrow screen instead of running off it
+    main.font = tf;
+    const maxW = Math.min(SW - 16, Math.max(170, SW * 0.5));
+    const lines = [];
+    for (const word of p.title.split(" ")) {
+      const last = lines.length - 1;
+      const joined = last < 0 ? word : `${lines[last]} ${word}`;
+      if (last >= 0 && main.measureText(joined).width <= maxW) lines[last] = joined;
+      else lines.push(word);
+    }
+    let tw = Math.max(...lines.map((l) => main.measureText(l).width));
+    main.font = mf;
+    tw = Math.max(tw, main.measureText(meta).width);
+    const pad = 4;
+    const lh = 22;
+    L = { tf, mf, meta, lines, tw, pad, lh, tex: null };
+    L.w = Math.ceil(tw) + pad * 2;
+    L.h = 46 + (lines.length - 1) * lh;
+    faces.set(id, L);
+    return L;
+  }
+  function texOf(M) {
+    const L = M.face;
+    if (!L) return M.tex;
+    if (L.tex) return L.tex;
+    const d = dpr();
+    const c = document.createElement("canvas");
+    const g = c.getContext("2d");
+    c.width = L.w * d;
+    c.height = L.h * d;
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.textBaseline = "middle";
+    g.font = L.tf;
+    g.fillStyle = "#f3ece2";
+    L.lines.forEach((l, i) => g.fillText(l, L.pad, 12 + i * L.lh));
+    g.font = L.mf;
+    g.fillStyle = "rgba(200,195,205,.75)";
+    g.fillText(L.meta, L.pad, 32 + (L.lines.length - 1) * L.lh);
+    return (L.tex = c);
+  }
+
   function drawCells(M, P, fn) {
     const { NX, NY, d, v } = M;
+    const tex = texOf(M);
     const Sx = (n) => [v[n].sx, v[n].sy];
     for (let i = 0; i < NX; i++) {
       let u = (i + 0.5) / NX;
@@ -497,8 +645,8 @@ export function createPenrose(o) {
         const b = a + 1;
         const c = a + NX + 1;
         const e = c + 1;
-        tri(M.tex, d, Sx(a), Sx(b), Sx(e), P[a], P[b], P[e]);
-        tri(M.tex, d, Sx(a), Sx(e), Sx(c), P[a], P[e], P[c]);
+        tri(tex, d, Sx(a), Sx(b), Sx(e), P[a], P[b], P[e]);
+        tri(tex, d, Sx(a), Sx(e), Sx(c), P[a], P[e], P[c]);
       }
     }
     ctx.globalAlpha = 1;
@@ -507,55 +655,26 @@ export function createPenrose(o) {
   // Every post carries a full label (title, category and date), built for the frame the view
   // settles into. It shows only near the middle; the selected one is bright.
   function labelMesh(p, F) {
-    const d = dpr();
     const [X, T] = mapF(p.t, p.x, F);
     const a = X * k;
     const b = -T * k;
-    const meta = `${catName(uni)} · ${p.date.replaceAll("-", ".")}`;
-    const tf = `600 17px ${FONT}`;
-    const mf = `12px ${FONT}`;
-    // a long title wraps on a narrow screen instead of running off it
-    ctx.font = tf;
-    const maxW = Math.min(W - 16, Math.max(170, W * 0.5));
-    const lines = [];
-    for (const word of p.title.split(" ")) {
-      const last = lines.length - 1;
-      const joined = last < 0 ? word : `${lines[last]} ${word}`;
-      if (last >= 0 && ctx.measureText(joined).width <= maxW) lines[last] = joined;
-      else lines.push(word);
-    }
-    let tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
-    ctx.font = mf;
-    tw = Math.max(tw, ctx.measureText(meta).width);
-    const pad = 4;
-    const lh = 22;
-    const w = Math.ceil(tw) + pad * 2;
-    const h = 46 + (lines.length - 1) * lh;
+    const L = faceOf(p);
+    const { lines, tw, pad, lh, w, h } = L;
     const off = 22;
     let lx = a + off;
     let ly = b - 9;
-    if (cx + lx + tw > W - 8) {
+    // room is judged against the screen, whose middle is the diamond's
+    const mid = SW / 2;
+    if (mid + lx + tw > SW - 8) {
       lx = a - off - tw;
-      if (cx + lx < 8) {
+      if (mid + lx < 8) {
         // neither side has room: center it above the dot
-        lx = Math.min(Math.max(a - tw / 2, 8 - cx), W - 8 - tw - cx);
+        lx = Math.min(Math.max(a - tw / 2, 8 - mid), SW - 8 - tw - mid);
         ly = b - 34 - (lines.length - 1) * lh;
       }
     }
-    const c = document.createElement("canvas");
-    const g = c.getContext("2d");
-    c.width = w * d;
-    c.height = h * d;
-    g.setTransform(d, 0, 0, d, 0, 0);
-    g.textBaseline = "middle";
-    g.font = tf;
-    g.fillStyle = "#f3ece2";
-    lines.forEach((l, i) => g.fillText(l, pad, 12 + i * lh));
-    g.font = mf;
-    g.fillStyle = "rgba(200,195,205,.75)";
-    g.fillText(meta, pad, 32 + (lines.length - 1) * lh);
     const M = meshFor(
-      c,
+      null,
       w,
       h,
       lx - pad,
@@ -564,6 +683,7 @@ export function createPenrose(o) {
       Math.max(4, Math.ceil(w / 14)),
       4 + (lines.length - 1) * 2,
     );
+    M.face = L;
     M.pi = p.i;
     M.flip = lx < a;
     M.ax = a;
@@ -576,6 +696,7 @@ export function createPenrose(o) {
     if (uni === HOME || cur < 0 || !W) return;
     const F = { ...goal };
     for (const p of posts) small.push(labelMesh(p, F));
+    gen++;
   }
 
   function drawLabels() {
@@ -623,7 +744,7 @@ export function createPenrose(o) {
         // at rest and while dragging, a label rides its dot flat
         const [a, b] = px(X, T);
         ctx.globalAlpha = fn(0);
-        ctx.drawImage(M.tex, a + M.ox0 - M.ax, b + M.oy0 - M.ay, M.w, M.h);
+        ctx.drawImage(texOf(M), a + M.ox0 - M.ax, b + M.oy0 - M.ay, M.w, M.h);
         ctx.globalAlpha = 1;
       }
     }
@@ -729,6 +850,8 @@ export function createPenrose(o) {
     const at = [];
     if (act)
       for (let i = -1; i <= 1; i += 0.5) at.push(toEvent((i * aw) / 2 / ke, -(ny + top) / ke));
+    if (homeMesh) homeMesh.tex.width = homeMesh.tex.height = 0;
+    gen++;
     homeMesh = { NX, NY, d, tex: c, v: [], at };
     for (let j = 0; j <= NY; j++)
       for (let i = 0; i <= NX; i++) {
@@ -802,6 +925,7 @@ export function createPenrose(o) {
     beams = [];
     trip = null;
     small = [];
+    dropLabels();
     if (cur < 0) {
       st = { t: 0, x: 0, eta: 0, s: 4 };
       goal = { ...st };
@@ -873,33 +997,100 @@ export function createPenrose(o) {
   }
 
   // --- falling into an event --------------------------------------------------
+  // The ring grows past the diamond to fill the screen, so it gets a canvas of its own over the
+  // whole stage, which exists only while a dive lasts.
+  let dv = null;
+  function sizeDive() {
+    if (!dv) return;
+    dv.width = Math.round(SW * D);
+    dv.height = Math.round(SH * D);
+    dv.getContext("2d").setTransform(D, 0, 0, D, 0, 0);
+  }
+  function endDive() {
+    if (!dv) return;
+    dv.remove();
+    dv.width = dv.height = 0;
+    dv = null;
+  }
   function drawDive() {
-    if (!dive) return;
+    if (!dive) return endDive();
+    if (!dv) {
+      dv = document.createElement("canvas");
+      dv.setAttribute("aria-hidden", "true");
+      dv.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+      stage.append(dv);
+      sizeDive();
+    }
+    const g = dv.getContext("2d");
     const e = Math.min(1, (clock - dive.born) / 0.8);
     let q = dive.dir > 0 ? e : 1 - e;
     q = q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2;
-    const x = dive.x + (cx - dive.x) * q;
-    const y = dive.y + (cy - dive.y) * q;
-    const R = 9 + q * Math.hypot(W, H) * 0.75;
-    ctx.save();
-    ctx.fillStyle = "#050407";
-    ctx.beginPath();
-    ctx.arc(x, y, R, 0, 7);
-    ctx.fill();
-    ctx.shadowColor = "rgba(255,154,77,.9)";
-    ctx.shadowBlur = 24 + 40 * q;
-    ctx.strokeStyle = `rgba(255,190,130,${(0.95 - 0.55 * q).toFixed(3)})`;
-    ctx.lineWidth = 1.6 + 5 * q;
-    ctx.beginPath();
-    ctx.arc(x, y, R, 0, 7);
-    ctx.stroke();
-    ctx.restore();
+    // dive.x/y are on the diamond's canvas, which sits in the middle of the stage
+    const x = (SW - W) / 2 + dive.x + (cx - dive.x) * q;
+    const y = (SH - H) / 2 + dive.y + (cy - dive.y) * q;
+    const R = 9 + q * Math.hypot(SW, SH) * 0.75;
+    const lw = 1.6 + 5 * q;
+    const al = 0.95 - 0.55 * q;
+    g.clearRect(0, 0, SW, SH);
+    g.fillStyle = "#050407";
+    g.beginPath();
+    g.arc(x, y, R, 0, 7);
+    g.fill();
+    // the ring's glow as a radial gradient with a Gaussian profile across the ring
+    // (a shadowBlur this wide on a screen-sized arc is the slowest thing a canvas can do)
+    const sg = 6 + 10 * q;
+    const r0 = Math.max(0, R - 3 * sg);
+    const r1 = R + 3 * sg;
+    const peak = Math.min(0.9 * al, (0.9 * al * lw) / (sg * 2.5066));
+    const gl = g.createRadialGradient(x, y, r0, x, y, r1);
+    for (let j = -3; j <= 3; j += 0.5) {
+      const r = R + j * sg;
+      if (r < r0) continue;
+      gl.addColorStop(
+        (r - r0) / (r1 - r0),
+        `rgba(255,154,77,${(peak * Math.exp((-j * j) / 2)).toFixed(4)})`,
+      );
+    }
+    g.fillStyle = gl;
+    g.beginPath();
+    g.arc(x, y, r1, 0, 7);
+    g.fill();
+    g.strokeStyle = `rgba(255,190,130,${al.toFixed(3)})`;
+    g.lineWidth = lw;
+    g.beginPath();
+    g.arc(x, y, R, 0, 7);
+    g.stroke();
     if (e >= 1) {
       if (dive.dir > 0 && !dive.fired) {
         dive.fired = true;
         o.onOpen(posts[cur].slug);
-      } else if (dive.dir < 0) dive = null;
+      } else if (dive.dir < 0) {
+        dive = null;
+        endDive();
+      }
     }
+  }
+
+  // ?perf: what a frame costs, where it can be read on the device itself
+  const perf = { n: 0, draw: 0, gap: 0, worst: 0, at: 0, text: "" };
+  function drawPerf(ms) {
+    const now = performance.now();
+    if (perf.at) {
+      const gap = now - perf.at;
+      perf.gap += gap;
+      perf.worst = Math.max(perf.worst, gap);
+    }
+    perf.at = now;
+    perf.draw += ms;
+    if (++perf.n >= 30) {
+      const fps = 1000 / (perf.gap / perf.n);
+      perf.text = `${fps.toFixed(0)} fps · draw ${(perf.draw / perf.n).toFixed(1)} ms · worst ${perf.worst.toFixed(0)} ms · ${layerKey ? "still" : "moving"}`;
+      perf.n = perf.draw = perf.gap = perf.worst = 0;
+    }
+    main.font = `11px ui-monospace, monospace`;
+    main.textAlign = "left";
+    main.fillStyle = "rgba(200,195,215,.8)";
+    main.fillText(perf.text, 8, H - 10);
   }
 
   function openPost() {
@@ -915,7 +1106,12 @@ export function createPenrose(o) {
   }
   function step(now) {
     raf = 0;
-    const dt = Math.min(0.05, (now - (last || now)) / 1000);
+    // nothing is moving: the twinkle and the grain are fine at half the frame rate
+    if (layerKey !== null && settled() && now - last < 30) return kick();
+    // Real time, so a slow device drops frames instead of playing in slow motion. Only a long
+    // gap (the tab was away, the loop was asleep) is treated as a single frame.
+    let dt = (now - (last || now)) / 1000;
+    if (dt > 0.25) dt = 1 / 60;
     last = now;
     clock += dt;
     const f = reduce ? 1 : 1 - Math.pow(0.0005, dt);
@@ -944,10 +1140,17 @@ export function createPenrose(o) {
     }
     const springy = !drag && !reduce && springing;
     for (const key of ["t", "x", "eta", "s"]) {
-      const d = goal[key] - st[key];
+      let d = goal[key] - st[key];
       if (springy && (key === "t" || key === "x")) {
-        vel[key] = (vel[key] + d * 90 * dt) * Math.pow(0.0003, dt);
-        st[key] += vel[key] * dt;
+        // the spring is integrated in steps of at most 1/50 s, so a long frame cannot blow it up
+        const n = Math.ceil(dt / 0.02) || 1;
+        const h = dt / n;
+        for (let i = 0; i < n; i++) {
+          d = goal[key] - st[key];
+          vel[key] = (vel[key] + d * 90 * h) * Math.pow(0.0003, h);
+          st[key] += vel[key] * h;
+        }
+        d = goal[key] - st[key];
         if (Math.abs(d) < 1e-4 && Math.abs(vel[key]) < 1e-3) {
           st[key] = goal[key];
           vel[key] = 0;
@@ -1029,13 +1232,13 @@ export function createPenrose(o) {
       wx: st.x + dx,
       lt: performance.now(),
     };
-    cv.setPointerCapture(e.pointerId);
+    stage.setPointerCapture(e.pointerId);
   }
   function onMove(e) {
     if (!drag) {
       const h = labelHit(e);
       const over = h || hitAt(e) !== null;
-      cv.style.cursor = over ? "pointer" : "";
+      stage.style.cursor = over ? "pointer" : "";
       if (h !== hoverDir) {
         hoverDir = h;
         kick();
@@ -1046,7 +1249,7 @@ export function createPenrose(o) {
     const dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 6) drag.moved = true;
     if (!drag.moved) return;
-    cv.style.cursor = "grabbing";
+    stage.style.cursor = "grabbing";
     if (drag.rim) {
       if (!drag.dir) {
         let best = null;
@@ -1106,7 +1309,7 @@ export function createPenrose(o) {
       springing = true;
       kick();
     }
-    cv.style.cursor = "";
+    stage.style.cursor = "";
     drag = null;
   }
   function onKey(e) {
@@ -1136,13 +1339,13 @@ export function createPenrose(o) {
     }
   }
 
-  cv.addEventListener("pointerdown", onDown);
-  cv.addEventListener("pointermove", onMove);
-  cv.addEventListener("pointerup", onUp);
-  cv.addEventListener("pointercancel", onUp);
+  stage.addEventListener("pointerdown", onDown);
+  stage.addEventListener("pointermove", onMove);
+  stage.addEventListener("pointerup", onUp);
+  stage.addEventListener("pointercancel", onUp);
   addEventListener("keydown", onKey);
   const ro = new ResizeObserver(resize);
-  ro.observe(cv);
+  ro.observe(stage);
 
   // start: on Main, or (coming back from a post) inside that post's universe, climbing out of it
   const start = o.select ? ALL.findIndex((list) => list.some((p) => p.slug === o.select)) : -1;
@@ -1163,6 +1366,7 @@ export function createPenrose(o) {
   }
   document.fonts?.ready.then(() => {
     if (!alive) return;
+    dropLabels();
     buildHome();
     buildSmall();
     kick();
@@ -1172,6 +1376,7 @@ export function createPenrose(o) {
   return {
     setLang(l) {
       S = o.strings(l);
+      dropLabels();
       buildHome();
       buildSmall();
       live();
@@ -1186,11 +1391,14 @@ export function createPenrose(o) {
     destroy() {
       alive = false;
       cancelAnimationFrame(raf);
+      endDive();
+      dropLabels();
+      layer.width = layer.height = 0;
       ro.disconnect();
-      cv.removeEventListener("pointerdown", onDown);
-      cv.removeEventListener("pointermove", onMove);
-      cv.removeEventListener("pointerup", onUp);
-      cv.removeEventListener("pointercancel", onUp);
+      stage.removeEventListener("pointerdown", onDown);
+      stage.removeEventListener("pointermove", onMove);
+      stage.removeEventListener("pointerup", onUp);
+      stage.removeEventListener("pointercancel", onUp);
       removeEventListener("keydown", onKey);
     },
   };

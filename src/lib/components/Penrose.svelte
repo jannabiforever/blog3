@@ -28,6 +28,8 @@
     const e = untrack(() =>
       createPenrose({
         canvas,
+        stage,
+        perf: new URLSearchParams(location.search).has("perf"),
         title: site.name,
         posts: posts.map((p) => ({
           slug: p.slug,
@@ -80,11 +82,9 @@
   tabindex="0"
   role="application"
   aria-label={t("diagram")}
-  class="h-full w-full outline-none"
+  class="relative flex h-full w-full cursor-grab touch-none items-center justify-center outline-none active:cursor-grabbing"
 >
-  <canvas
-    bind:this={canvas}
-    class="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
-  ></canvas>
+  <!-- the engine sizes this to the diamond's square; the stage around it takes the input -->
+  <canvas bind:this={canvas} class="block"></canvas>
 </div>
 <p class="sr-only" aria-live="polite">{liveText}</p>
