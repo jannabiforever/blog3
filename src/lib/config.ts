@@ -1,7 +1,8 @@
 export const site = {
   name: "yujungin.com",
   title: "yujungin.com",
-  url: "https://www.yujungin.com",
+  // The live primary domain: Netlify redirects www.yujungin.com here.
+  url: "https://yujungin.com",
   timeZone: "Asia/Seoul",
   ownerGithubId: 51292893,
   ownerGithubLogin: "jannabiforever",
