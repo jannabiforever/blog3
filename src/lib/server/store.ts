@@ -16,8 +16,8 @@ interface PostStore {
   delete(slug: string): Promise<void>;
 }
 
-function blobStore(): PostStore {
-  const store = getStore({ name: "posts", consistency: "strong" });
+function blobStoreNamed(name: string): PostStore {
+  const store = getStore({ name, consistency: "strong" });
   return {
     list: async () => (await store.list()).blobs.map((b) => b.key),
     get: (slug) => store.get(slug, { type: "text" }),
@@ -53,7 +53,7 @@ function fileStore(dir = ".runtime-posts"): PostStore {
   };
 }
 
-const store = (): PostStore => (dev ? fileStore() : blobStore());
+const store = (): PostStore => (dev ? fileStore() : blobStoreNamed("posts"));
 
 // A post's English version is stored beside it as "<slug>.en". Slugs never contain a dot,
 // so the two can't collide.
@@ -83,6 +83,27 @@ export const deleteRuntimePost = (slug: string) => store().delete(slug);
 export const getRuntimeTranslation = (slug: string) => store().get(enKey(slug));
 export const putRuntimeTranslation = (slug: string, raw: string) => store().set(enKey(slug), raw);
 export const deleteRuntimeTranslation = (slug: string) => store().delete(enKey(slug));
+
+// Every machine translation as Claude wrote it, kept after the author edits the English
+// version, so the edits can be studied to tune the prompt (/api/translation-review).
+// The background function writes the same store directly; keep the name in sync.
+export const TRANSLATION_DRAFTS = "translation-drafts";
+const draftStore = (): PostStore =>
+  dev ? fileStore(".runtime-posts/.translation-drafts") : blobStoreNamed(TRANSLATION_DRAFTS);
+
+export const listTranslationDrafts = async (): Promise<StoredPost[]> => {
+  const s = draftStore();
+  const docs = await Promise.all(
+    (await s.list()).map(async (slug) => ({ slug, raw: await s.get(slug) })),
+  );
+  return docs.filter((p): p is StoredPost => p.raw !== null);
+};
+export const putTranslationDraft = (slug: string, raw: string) => draftStore().set(slug, raw);
+/** Archives a machine translation unless that exact one is archived already. */
+export const keepTranslationDraft = async (slug: string, raw: string) => {
+  if ((await draftStore().get(slug)) !== raw) await draftStore().set(slug, raw);
+};
+export const deleteTranslationDraft = (slug: string) => draftStore().delete(slug);
 
 const reactionBlobs = () => getStore({ name: "reactions", consistency: "strong" });
 const reactionFiles = () => fileStore(".runtime-posts/.reactions");

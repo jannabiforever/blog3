@@ -32,3 +32,13 @@ describe("needsTranslation", () => {
     expect(needsTranslation(post("고친 본문"), en(sourceHash(raw)))).toBe(true);
   });
 });
+
+describe("translation prompt", () => {
+  it("records its version on machine translations", () => {
+    const en = parseTranslationSource(
+      "x",
+      "---\ntitle: Title\nmachine: true\nsource: abc\nprompt: 2026-12-15.2\n---\n\nBody\n",
+    );
+    expect(en.machineSource).toBe("abc");
+  });
+});

@@ -1,7 +1,12 @@
 import { dev } from "$app/environment";
 import { env } from "$env/dynamic/private";
 import { parseTranslationSource } from "./post-source";
-import { getRuntimePost, getRuntimeTranslation, putRuntimeTranslation } from "./store";
+import {
+  getRuntimePost,
+  getRuntimeTranslation,
+  putRuntimeTranslation,
+  putTranslationDraft,
+} from "./store";
 import { needsTranslation, translatePost } from "./translate-core";
 
 /**
@@ -20,7 +25,9 @@ export async function requestTranslation(slug: string, origin: string): Promise<
     // no background functions under `pnpm dev`: translate in-process, without waiting
     translatePost(raw, env.ANTHROPIC_API_KEY)
       .then(async (english) => {
-        if ((await getRuntimePost(slug)) === raw) await putRuntimeTranslation(slug, english);
+        if ((await getRuntimePost(slug)) !== raw) return;
+        await putRuntimeTranslation(slug, english);
+        await putTranslationDraft(slug, english);
       })
       .catch((e) => console.error(`Translating ${slug} failed:`, e));
     return;

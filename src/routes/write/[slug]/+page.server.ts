@@ -13,7 +13,7 @@ import { requestTranslation } from "$lib/server/auto-translate";
 import { parseTranslationSource } from "$lib/server/post-source";
 import { fileSlugs } from "$lib/server/posts";
 import { PublishError, publishPost, setTranslation, unpublishPost } from "$lib/server/publish";
-import { getRuntimePost, getRuntimeTranslation } from "$lib/server/store";
+import { getRuntimePost, getRuntimeTranslation, keepTranslationDraft } from "$lib/server/store";
 import type { Actions, PageServerLoad } from "./$types";
 
 const NEW = "new";
@@ -94,6 +94,10 @@ export const actions: Actions = {
         machine.body.trim() === fields.bodyEn.trim();
       // the translation goes first so the cache purge inside publishPost covers both
       if (!untouched) {
+        // keep what Claude wrote before it is replaced (translations made before drafts
+        // were archived have no copy yet)
+        if (machine !== null && storedEn !== null)
+          await keepTranslationDraft(fields.slug, storedEn);
         await setTranslation(
           fields.slug,
           hasTranslation(fields) ? translationToMarkdown(fields) : null,

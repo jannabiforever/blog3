@@ -35,6 +35,8 @@ export default async (req: Request) => {
   if (after.raw !== before.raw || !after.needed) return;
 
   await store.set(`${slug}.en`, english);
+  // kept after the author edits the English, for /api/translation-review
+  await getStore({ name: "translation-drafts", consistency: "strong" }).set(slug, english);
   await purgeCache({ tags: ["posts"] });
   console.log(`Translated ${slug}`);
 };
