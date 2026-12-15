@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { parseTranslationSource } from "./post-source";
+import { needsTranslation, sourceHash } from "./translate-core";
+
+const post = (body: string, draft = false) =>
+  `---\ntitle: 제목\ndate: "2026-12-15"\ncategory: 개발\nexcerpt: 제목\n${draft ? "draft: true\n" : ""}---\n\n${body}\n`;
+
+describe("needsTranslation", () => {
+  const raw = post("본문");
+
+  it("translates a post with no English version", () => {
+    expect(needsTranslation(raw, null)).toBe(true);
+  });
+
+  it("skips drafts", () => {
+    expect(needsTranslation(post("본문", true), null)).toBe(false);
+  });
+
+  it("never overwrites a hand-written English version", () => {
+    const manual = parseTranslationSource("x", "---\ntitle: Title\n---\n\nBody\n");
+    expect(manual.machineSource).toBeUndefined();
+    expect(needsTranslation(raw, manual)).toBe(false);
+  });
+
+  it("redoes a machine translation only when the Korean changed", () => {
+    const en = (source: string) =>
+      parseTranslationSource(
+        "x",
+        `---\ntitle: Title\nmachine: true\nsource: ${source}\n---\n\nBody\n`,
+      );
+    expect(needsTranslation(raw, en(sourceHash(raw)))).toBe(false);
+    expect(needsTranslation(post("고친 본문"), en(sourceHash(raw)))).toBe(true);
+  });
+});

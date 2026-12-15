@@ -21,7 +21,12 @@ export type Frontmatter = typeof Frontmatter.Type;
 export const decodeFrontmatter = Schema.decodeUnknownSync(Frontmatter);
 
 // An English version sits beside a post and carries only what differs: its own title.
-// Date, category and the rest come from the Korean original.
-export const Translation = Schema.Struct({ title: Schema.String });
+// Date, category and the rest come from the Korean original. A machine translation also
+// records a hash of the Korean source it was made from, so a stale one can be redone.
+export const Translation = Schema.Struct({
+  title: Schema.String,
+  machine: Schema.optional(Schema.Boolean),
+  source: Schema.optional(Schema.String),
+});
 export type Translation = typeof Translation.Type;
 export const decodeTranslation = Schema.decodeUnknownSync(Translation);
