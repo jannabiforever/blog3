@@ -1,25 +1,40 @@
 <script lang="ts">
   import { enhance } from "$app/forms";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import Prose from "$lib/components/Prose.svelte";
+  import { i18n, t } from "$lib/i18n.svelte";
+  import { UNIVERSES, universeOf } from "$lib/universes";
   import type { ActionData, PageData } from "./$types";
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
   // svelte-ignore state_referenced_locally
   let fields = $state({ ...(form?.fields ?? data.fields) });
+  if (!fields.category) fields.category = UNIVERSES[0].ko;
   // svelte-ignore state_referenced_locally
   let slugTouched = $state(!data.isNew || fields.slug !== "");
   let dirty = $state(false);
   let saving = $state(false);
   let confirmingDelete = $state(false);
+  let dropping = $state(false);
+  let note = $state("");
 
   let tab = $state<"write" | "preview">("write");
   let previewHtml = $state("");
-  let previewError = $state("");
+
+  let formEl: HTMLFormElement;
+  let body: HTMLTextAreaElement;
+  let title: HTMLInputElement;
 
   const saved = $derived(page.url.searchParams.has("saved") && !dirty && !form?.error);
+  const chosen = $derived(universeOf(fields.category).key);
+  const info = $derived.by(() => {
+    const chars = fields.body.replace(/\s/g, "").length;
+    const min = Math.max(1, Math.round(fields.body.split(/\s+/).filter(Boolean).length / 200));
+    return `${chars.toLocaleString()}${t("wChars")} · ${t("wAbout")}${min}${t("wMin")}`;
+  });
 
   function slugify(text: string): string {
     return text
@@ -31,21 +46,96 @@
       .slice(0, 100);
   }
 
-  function onTitleInput(event: Event & { currentTarget: HTMLInputElement }) {
-    if (data.isNew && !slugTouched) fields.slug = slugify(event.currentTarget.value);
+  function onTitleInput() {
+    if (data.isNew && !slugTouched) fields.slug = slugify(fields.title);
   }
 
-  async function showPreview() {
-    tab = "preview";
-    previewError = "";
-    const body = new FormData();
-    body.set("body", fields.body);
+  function grow() {
+    if (!body) return;
+    body.style.height = "auto";
+    body.style.height = `${body.scrollHeight}px`;
+  }
+  $effect(() => {
+    void fields.body;
+    void tab;
+    grow();
+  });
+  $effect(() => {
+    if (data.isNew) title.focus();
+  });
+
+  async function setTab(next: "write" | "preview") {
+    tab = next;
+    if (next === "write") {
+      requestAnimationFrame(() => body?.focus());
+      return;
+    }
+    const fd = new FormData();
+    fd.set("body", fields.body);
     try {
-      const res = await fetch(resolve("/write/preview"), { method: "POST", body });
+      const res = await fetch(resolve("/write/preview"), { method: "POST", body: fd });
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       previewHtml = (await res.json()).html;
     } catch (e) {
-      previewError = `Preview failed: ${e instanceof Error ? e.message : e}`;
+      note = `Preview failed: ${e instanceof Error ? e.message : e}`;
+    }
+  }
+
+  // GitHub-style images: a placeholder goes in at the caret and is replaced by the uploaded URL.
+  function insertAtCaret(text: string): void {
+    const a = body.selectionStart;
+    const b = body.selectionEnd;
+    const pre = fields.body.slice(0, a);
+    const gap = pre && !pre.endsWith("\n") ? "\n" : "";
+    fields.body = `${pre}${gap}${text}\n${fields.body.slice(b)}`;
+    const caret = a + gap.length + text.length + 1;
+    requestAnimationFrame(() => body.setSelectionRange(caret, caret));
+    dirty = true;
+  }
+
+  function addImages(files: FileList | File[] | undefined | null): boolean {
+    const images = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
+    for (const file of images) {
+      const name = (file.name || "image").replace(/\.[^.]+$/, "").replace(/[[\]]/g, "");
+      const tag = `![${t("wUploading")} ${name}…]()`;
+      insertAtCaret(tag);
+      const fd = new FormData();
+      fd.set("file", file);
+      fetch(resolve("/write/images"), { method: "POST", body: fd })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(await res.text());
+          const { url } = await res.json();
+          fields.body = fields.body.replace(tag, `![${name}](${url})`);
+        })
+        .catch(() => {
+          fields.body = fields.body.replace(tag, "");
+          note = `${name}: ${t("wUploadFailed")}`;
+        });
+    }
+    return images.length > 0;
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    if (addImages(e.clipboardData?.files)) e.preventDefault();
+  }
+  function onDragOver(e: DragEvent) {
+    if ([...(e.dataTransfer?.items ?? [])].some((i) => i.type.startsWith("image/"))) {
+      e.preventDefault();
+      dropping = true;
+    }
+  }
+  function onDrop(e: DragEvent) {
+    dropping = false;
+    if (addImages(e.dataTransfer?.files)) e.preventDefault();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      formEl.requestSubmit();
+    } else if (e.key === "Escape" && !confirmingDelete) {
+      e.preventDefault();
+      goto(resolve("/"));
     }
   }
 
@@ -53,196 +143,200 @@
     if (dirty && !saving) event.preventDefault();
   }
 
-  const label = "mb-1.5 block font-mono text-[10px] uppercase tracking-[0.1em] text-muted";
-  const input =
-    "w-full rounded-md border border-subscribe-border bg-surface px-3 py-2 text-[15px] text-ink focus:border-accent focus:outline-none";
-  const button =
-    "rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors disabled:opacity-60";
+  const chip =
+    "rounded-full border px-2.75 py-1.25 text-[13px] transition-colors focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-accent-soft";
   const tabClass = (active: boolean) =>
-    `px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.08em] ${active ? "text-ink border-b-2 border-accent" : "text-muted"}`;
+    `-mb-px border-b px-2.5 pt-2.5 pb-3 text-[13px] font-medium tracking-[0.04em] transition-colors ${active ? "border-accent-soft text-accent-soft" : "border-transparent text-faint hover:text-ink"}`;
 </script>
 
-<svelte:window onbeforeunload={warnIfDirty} />
+<svelte:window onbeforeunload={warnIfDirty} onkeydown={onKey} />
 
 <svelte:head>
-  <title>{data.isNew ? "New post" : `Edit: ${data.fields.title}`} · yujungin.com</title>
+  <title>{data.isNew ? t("wNew") : data.fields.title} · yujungin.com</title>
 </svelte:head>
 
-<main class="wrap max-w-200 pt-10 pb-25">
-  <div class="mb-6 flex items-center justify-between gap-4">
-    <a
-      href={resolve("/write")}
-      class="font-mono text-[11px] uppercase tracking-[0.06em] text-accent"
-    >
-      &larr; All posts
-    </a>
-    {#if !data.isNew}
-      <a
-        href={resolve("/posts/[slug]", { slug: data.fields.slug })}
-        target="_blank"
-        rel="noopener"
-        class="font-mono text-[11px] uppercase tracking-[0.06em] text-muted hover:text-ink"
+<div class="fixed inset-0 -z-[5] bg-bg"></div>
+
+<a
+  href={resolve("/")}
+  class="fixed top-4 right-5 z-10 p-2 text-[13px] tracking-[0.06em] text-muted-3 hover:text-ink"
+>
+  {t("wClose")}
+</a>
+
+<form
+  bind:this={formEl}
+  method="post"
+  action="?/save"
+  oninput={() => (dirty = true)}
+  use:enhance={() => {
+    saving = true;
+    note = "";
+    return async ({ update }) => {
+      await update({ reset: false });
+      saving = false;
+      dirty = false;
+    };
+  }}
+  class="mx-auto max-w-170 px-7 pt-[18vh] pb-40"
+>
+  <input
+    bind:this={title}
+    name="title"
+    bind:value={fields.title}
+    oninput={onTitleInput}
+    onkeydown={(e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        body.focus();
+      }
+    }}
+    placeholder={t("wTitle")}
+    aria-label={t("wTitle")}
+    autocomplete="off"
+    required
+    class="w-full bg-transparent text-[clamp(28px,4.2vw,40px)] leading-[1.25] font-[650] tracking-[-0.015em] text-ink caret-accent-soft outline-none placeholder:text-faint-3"
+  />
+
+  <div class="mt-4 mb-7 flex flex-wrap items-center gap-1.5 text-[14px] text-muted">
+    {#each UNIVERSES as u (u.key)}
+      <button
+        type="button"
+        aria-pressed={chosen === u.key}
+        onclick={() => {
+          fields.category = u.ko;
+          dirty = true;
+        }}
+        class="{chip} {chosen === u.key
+          ? 'border-accent/70 bg-accent/8 text-accent-soft'
+          : 'border-subscribe-border text-secondary-3 hover:border-accent-soft/45'}"
       >
-        View live &nearr;
-      </a>
+        {u[i18n.lang]}
+      </button>
+    {/each}
+    <span class="ml-2.5 tabular-nums">{fields.date.replaceAll("-", ".")}</span>
+    <label class="ml-auto flex items-center gap-1.5 text-[12px] text-faint">
+      <span>{t("wSlug")} /posts/</span>
+      <input
+        name="slug"
+        bind:value={fields.slug}
+        oninput={() => (slugTouched = true)}
+        readonly={!data.isNew}
+        pattern="[a-z0-9]+(-[a-z0-9]+)*"
+        placeholder={t("wSlugAuto")}
+        size={Math.max(4, fields.slug.length)}
+        class="bg-transparent font-mono text-muted outline-none read-only:text-faint placeholder:text-faint-3 focus:text-ink"
+      />
+    </label>
+  </div>
+
+  <input type="hidden" name="category" value={fields.category} />
+  <input type="hidden" name="date" value={fields.date} />
+  <input type="hidden" name="readTime" value={fields.readTime} />
+  <input type="hidden" name="coverImage" value={fields.coverImage} />
+  <input type="hidden" name="coverCaption" value={fields.coverCaption} />
+  {#if fields.featured}<input type="hidden" name="featured" value="on" />{/if}
+
+  <div role="tablist" class="mb-5.5 flex items-center gap-1 border-b border-hair">
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === "write"}
+      class={tabClass(tab === "write")}
+      onclick={() => setTab("write")}
+    >
+      {t("wWrite")}
+    </button>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === "preview"}
+      class={tabClass(tab === "preview")}
+      onclick={() => setTab("preview")}
+    >
+      {t("wPreview")}
+    </button>
+    {#if tab === "write"}
+      <span class="ml-auto text-[12px] text-faint-3">{t("wImages")}</span>
     {/if}
   </div>
 
-  <form
-    method="post"
-    action="?/save"
-    oninput={() => (dirty = true)}
-    use:enhance={() => {
-      saving = true;
-      return async ({ update }) => {
-        await update({ reset: false });
-        saving = false;
-        dirty = false;
-      };
-    }}
-  >
-    <input
-      name="title"
-      bind:value={fields.title}
-      oninput={onTitleInput}
-      placeholder="Title"
-      aria-label="Title"
-      required
-      class="w-full border-0 bg-transparent font-serif text-[32px] leading-[1.2] font-medium tracking-[-0.02em] text-ink placeholder:text-faint-3 focus:outline-none"
-    />
-    <textarea
-      name="excerpt"
-      bind:value={fields.excerpt}
-      placeholder="One or two sentences for listings, the post dek, and RSS"
-      aria-label="Excerpt"
-      required
-      rows="2"
-      class="mt-2 w-full resize-y border-0 bg-transparent font-serif text-[17px] leading-[1.55] text-secondary-2 italic placeholder:text-faint-3 focus:outline-none"
-    ></textarea>
+  <textarea
+    bind:this={body}
+    name="body"
+    bind:value={fields.body}
+    onpaste={onPaste}
+    ondragover={onDragOver}
+    ondragleave={() => (dropping = false)}
+    ondrop={onDrop}
+    aria-label={t("wWrite")}
+    placeholder={t("wBody")}
+    class="block min-h-[40vh] w-full resize-none overflow-hidden bg-transparent text-[17px] leading-[1.85] whitespace-pre-wrap text-body caret-accent-soft outline-none placeholder:text-faint-3 {dropping
+      ? 'rounded outline-1 outline-offset-8 outline-accent-soft/50 outline-dashed'
+      : ''}"
+    class:hidden={tab !== "write"}></textarea>
 
-    <div class="mt-4 grid grid-cols-3 gap-4 max-[720px]:grid-cols-1">
-      <label>
-        <span class={label}>Slug {data.isNew ? "" : "(fixed)"}</span>
-        <input
-          name="slug"
-          bind:value={fields.slug}
-          oninput={() => (slugTouched = true)}
-          readonly={!data.isNew}
-          required
-          pattern="[a-z0-9]+(-[a-z0-9]+)*"
-          placeholder="my-post"
-          class="{input} font-mono text-[13px] read-only:text-muted"
-        />
-      </label>
-      <label>
-        <span class={label}>Date</span>
-        <input type="date" name="date" bind:value={fields.date} required class={input} />
-      </label>
-      <label>
-        <span class={label}>Category</span>
-        <input name="category" bind:value={fields.category} required class={input} />
-      </label>
+  {#if tab === "preview"}
+    <div class="min-h-[40vh]">
+      <Prose>
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+        {@html previewHtml}
+      </Prose>
     </div>
-
-    <details class="mt-4">
-      <summary class="cursor-pointer font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
-        More options
-      </summary>
-      <div class="mt-3 grid grid-cols-3 gap-4 max-[720px]:grid-cols-1">
-        <label>
-          <span class={label}>Cover image path</span>
-          <input
-            name="coverImage"
-            bind:value={fields.coverImage}
-            placeholder="/covers/slug.webp"
-            class={input}
-          />
-        </label>
-        <label>
-          <span class={label}>Cover caption</span>
-          <input name="coverCaption" bind:value={fields.coverCaption} class={input} />
-        </label>
-        <label>
-          <span class={label}>Read time override</span>
-          <input name="readTime" bind:value={fields.readTime} placeholder="auto" class={input} />
-        </label>
-        <label class="flex items-center gap-2 text-[14px]">
-          <input type="checkbox" name="featured" bind:checked={fields.featured} /> Featured
-        </label>
-      </div>
-    </details>
-
-    <div class="mt-6 flex gap-1 border-b border-hair">
-      <button type="button" class={tabClass(tab === "write")} onclick={() => (tab = "write")}>
-        Write
-      </button>
-      <button type="button" class={tabClass(tab === "preview")} onclick={showPreview}>
-        Preview
-      </button>
-    </div>
-
-    <textarea
-      name="body"
-      bind:value={fields.body}
-      aria-label="Body (Markdown)"
-      placeholder="Write in Markdown. Code fences, $math$ and $$display math$$ work as in the repo."
-      class="mt-4 min-h-[60vh] w-full resize-y rounded-md border border-subscribe-border bg-surface p-4 font-mono text-[14px] leading-[1.6] text-ink focus:border-accent focus:outline-none"
-      class:hidden={tab !== "write"}></textarea>
-
-    {#if tab === "preview"}
-      <div class="mt-6 min-h-[60vh]">
-        {#if previewError}
-          <p role="alert" class="text-[14px] text-red-700">{previewError}</p>
-        {:else}
-          <Prose>
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-            {@html previewHtml}
-          </Prose>
-        {/if}
-      </div>
-    {/if}
-
-    <div
-      class="sticky bottom-0 mt-6 flex flex-wrap items-center gap-3 border-t border-hair bg-bg/90 py-4 backdrop-blur"
-    >
-      <label class="flex items-center gap-2 text-[14px]">
-        <input type="checkbox" name="draft" bind:checked={fields.draft} /> Draft (hidden from the site)
-      </label>
-      <span class="flex-1"></span>
-      {#if form?.error}
-        <p role="alert" class="w-full text-[14px] whitespace-pre-wrap text-red-700">
-          {form.error}
-        </p>
-      {:else if saved}
-        <span class="text-[14px] text-muted">Saved.</span>
-      {/if}
-      <button class="{button} bg-accent text-white" disabled={saving}>
-        {saving ? "Saving…" : data.isNew ? "Publish" : "Update"}
-      </button>
-    </div>
-  </form>
-
-  {#if !data.isNew}
-    <form method="post" action="?/delete" class="mt-10 border-t border-hair pt-6">
-      {#if confirmingDelete}
-        <span class="mr-3 text-[14px]">Delete “{data.fields.title}” for good?</span>
-        <button class="{button} bg-red-700 text-white">Yes, delete</button>
-        <button
-          type="button"
-          class="{button} text-muted"
-          onclick={() => (confirmingDelete = false)}
-        >
-          Cancel
-        </button>
-      {:else}
-        <button
-          type="button"
-          class="{button} text-red-700"
-          onclick={() => (confirmingDelete = true)}
-        >
-          Delete post
-        </button>
-      {/if}
-    </form>
   {/if}
-</main>
+
+  <div
+    class="fixed inset-x-0 bottom-0 flex items-center gap-3 bg-linear-to-t from-bg from-60% to-transparent px-[max(20px,calc(50vw-340px))] py-3.5"
+  >
+    <span
+      role="status"
+      class="flex-1 text-[13px] tabular-nums {form?.error || note
+        ? 'text-[#ff9a7a]'
+        : 'text-faint'}"
+    >
+      {#if form?.error}
+        {form.error.startsWith("Fill in") ? t("wNeed") : form.error}
+      {:else if note}
+        {note}
+      {:else if saved}
+        {t("wSaved")}
+      {:else}
+        {info}
+      {/if}
+    </span>
+    <label class="flex items-center gap-1.5 text-[13px] text-muted">
+      <input type="checkbox" name="draft" bind:checked={fields.draft} class="accent-accent" />
+      {t("wDraft")}
+    </label>
+    <button
+      disabled={saving}
+      class="h-9 rounded-lg bg-accent px-4 text-[14px] font-[550] text-[#140b05] transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft disabled:opacity-60"
+    >
+      {saving ? t("wSaving") : data.isNew ? t("wPublish") : t("wUpdate")}
+    </button>
+  </div>
+</form>
+
+{#if !data.isNew}
+  <form method="post" action="?/delete" class="mx-auto -mt-28 mb-40 max-w-170 px-7 text-[13px]">
+    {#if confirmingDelete}
+      <span class="mr-3 text-muted">{t("wConfirmDelete")}</span>
+      <button class="mr-2 text-[#ff9a7a] underline underline-offset-2">{t("wYesDelete")}</button>
+      <button
+        type="button"
+        class="text-muted underline underline-offset-2"
+        onclick={() => (confirmingDelete = false)}
+      >
+        {t("wCancel")}
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="text-faint hover:text-[#ff9a7a]"
+        onclick={() => (confirmingDelete = true)}
+      >
+        {t("wDelete")}
+      </button>
+    {/if}
+  </form>
+{/if}

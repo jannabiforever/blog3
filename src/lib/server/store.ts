@@ -104,3 +104,28 @@ export async function updateReactions(
 export async function deleteReactions(slug: string): Promise<void> {
   await (dev ? reactionFiles() : reactionBlobs()).delete(slug);
 }
+
+// Images pasted into the editor. Keys carry their extension, which sets the served type.
+const imageBlobs = () => getStore({ name: "images", consistency: "strong" });
+const IMAGE_DIR = ".runtime-posts/.images";
+
+export async function putImage(key: string, bytes: ArrayBuffer): Promise<void> {
+  if (dev) {
+    await mkdir(IMAGE_DIR, { recursive: true });
+    await writeFile(join(IMAGE_DIR, key), new Uint8Array(bytes));
+    return;
+  }
+  await imageBlobs().set(key, bytes);
+}
+
+export async function getImage(key: string): Promise<ArrayBuffer | null> {
+  if (dev) {
+    try {
+      const buf = await readFile(join(IMAGE_DIR, key));
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+    } catch {
+      return null;
+    }
+  }
+  return imageBlobs().get(key, { type: "arrayBuffer" });
+}

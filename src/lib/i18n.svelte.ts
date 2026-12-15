@@ -1,0 +1,130 @@
+// UI language. Posts are written in one language; only the site's own words switch.
+// Pages are CDN-cached for everyone, so the server always renders Korean and the
+// reader's choice (or their browser's language) is applied after hydration.
+
+export type Lang = "ko" | "en";
+
+const STRINGS = {
+  ko: {
+    main: "메인",
+    copyright: "© 2026 유정인",
+    newPost: "새 글",
+    diagram:
+      "펜로즈 다이어그램 위의 글 지도. 점을 누르면 그 글로 이동하고, 선택한 글을 한 번 더 누르면 열려요. 끌어서 둘러보고, 가장자리를 안쪽으로 끌면 그 너머 우주로 넘어가요.",
+    universe: "우주",
+    back: "다이어그램으로 돌아가기",
+    prev: "이전 글",
+    next: "다음 글",
+    gate: "반응은 GitHub 계정으로 남겨요. 따로 가입은 없어요.",
+    continueGithub: "GitHub로 계속",
+    signInHint: "GitHub로 들어오면 반응을 남길 수 있어요.",
+    reactingAs: "GitHub로 들어와 있어요",
+    signOut: "로그아웃",
+    language: "언어",
+    allPosts: "모든 글",
+    wTitle: "제목",
+    wWrite: "작성",
+    wPreview: "미리보기",
+    wImages: "이미지는 붙여넣거나 끌어다 놓기",
+    wUploading: "업로드 중",
+    wUploadFailed: "업로드 실패",
+    wBody: "본문을 마크다운으로 써요.\n\n## 소제목, ```코드```, > 인용, $수식$을 쓸 수 있어요.",
+    wPublish: "발행",
+    wUpdate: "수정",
+    wSaving: "저장 중",
+    wClose: "닫기 Esc",
+    wDraft: "임시 글",
+    wSaved: "저장했어요.",
+    wNeed: "제목과 본문이 있어야 발행할 수 있어요.",
+    wSlug: "주소",
+    wSlugAuto: "자동",
+    wDelete: "글 삭제",
+    wConfirmDelete: "정말 삭제할까요? 되돌릴 수 없어요.",
+    wYesDelete: "삭제",
+    wCancel: "취소",
+    wChars: "자",
+    wAbout: "약",
+    wMin: "분",
+    wAll: "쓴 글",
+    wNew: "새 글",
+    wEmpty: "아직 없어요.",
+    wInvalid: "오류",
+    wLeave: "로그아웃",
+  },
+  en: {
+    main: "Main",
+    copyright: "© 2026 Jungin Yu",
+    newPost: "New post",
+    diagram:
+      "Posts on a Penrose diagram. Click a dot to move to it, click the selected one again to open it. Drag to look around; drag an edge inward to cross into the universe beyond it.",
+    universe: "universe",
+    back: "Back to the diagram",
+    prev: "Previous",
+    next: "Next",
+    gate: "Reactions use your GitHub account. Nothing to sign up for.",
+    continueGithub: "Continue with GitHub",
+    signInHint: "Sign in with GitHub to leave a reaction.",
+    reactingAs: "Signed in with GitHub",
+    signOut: "Sign out",
+    language: "Language",
+    allPosts: "All posts",
+    wTitle: "Title",
+    wWrite: "Write",
+    wPreview: "Preview",
+    wImages: "Paste or drop images",
+    wUploading: "uploading",
+    wUploadFailed: "upload failed",
+    wBody: "Write the post in Markdown.\n\n## headings, ```code```, > quotes and $math$ work.",
+    wPublish: "Publish",
+    wUpdate: "Update",
+    wSaving: "Saving",
+    wClose: "Close Esc",
+    wDraft: "Draft",
+    wSaved: "Saved.",
+    wNeed: "A title and body are needed to publish.",
+    wSlug: "URL",
+    wSlugAuto: "auto",
+    wDelete: "Delete post",
+    wConfirmDelete: "Delete it for good? This can't be undone.",
+    wYesDelete: "Delete",
+    wCancel: "Cancel",
+    wChars: " chars",
+    wAbout: "~",
+    wMin: " min",
+    wAll: "Your posts",
+    wNew: "New post",
+    wEmpty: "Nothing yet.",
+    wInvalid: "invalid",
+    wLeave: "Sign out",
+  },
+} as const;
+
+export type StringKey = keyof (typeof STRINGS)["ko"];
+
+export const i18n = $state({ lang: "ko" as Lang });
+
+export const t = (key: StringKey): string => STRINGS[i18n.lang][key];
+
+export function initLang(): void {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem("lang");
+  } catch {
+    /* storage blocked */
+  }
+  setLang(
+    stored === "en" || stored === "ko" ? stored : /^ko/i.test(navigator.language) ? "ko" : "en",
+    false,
+  );
+}
+
+export function setLang(lang: Lang, remember = true): void {
+  i18n.lang = lang;
+  document.documentElement.lang = lang;
+  if (!remember) return;
+  try {
+    localStorage.setItem("lang", lang);
+  } catch {
+    /* storage blocked */
+  }
+}

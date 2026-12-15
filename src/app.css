@@ -5,51 +5,74 @@
    Design tokens (Tailwind v4 @theme → utilities + CSS vars)
    from design_handoff (Editorial / Violet)
    ============================================================ */
+@font-face {
+  font-family: "Pretendard";
+  src: url("/fonts/PretendardVariable.woff2") format("woff2-variations");
+  font-weight: 45 920;
+  font-display: swap;
+}
+
+/* ============================================================
+   Design tokens (Tailwind v4 @theme → utilities + CSS vars)
+   Night sky: a Penrose diagram of the posts is the home page.
+   ============================================================ */
 @theme {
   /* Surfaces & ink */
-  --color-bg: #f8f7fc;
-  --color-surface: #ffffff;
-  --color-ink: #12161d;
-  --color-body: #1c232e;
+  --color-bg: #050407;
+  --color-surface: rgba(150, 170, 255, 0.03);
+  --color-ink: #f3ece2;
+  --color-body: #d6cfc5;
 
   /* Secondary / muted / faint text ramps */
-  --color-secondary: #4d5765;
-  --color-secondary-2: #56606e;
-  --color-secondary-3: #5a6470;
-  --color-muted: #6b7585;
-  --color-muted-2: #7a8492;
-  --color-muted-3: #8a93a2;
-  --color-faint: #9099a7;
-  --color-faint-2: #9aa3b1;
-  --color-faint-3: #a3abb8;
+  --color-secondary: rgba(214, 207, 197, 0.85);
+  --color-secondary-2: rgba(214, 207, 197, 0.78);
+  --color-secondary-3: rgba(200, 195, 215, 0.7);
+  --color-muted: rgba(200, 195, 215, 0.6);
+  --color-muted-2: rgba(200, 195, 215, 0.55);
+  --color-muted-3: rgba(200, 195, 215, 0.5);
+  --color-faint: rgba(200, 195, 215, 0.45);
+  --color-faint-2: rgba(200, 195, 215, 0.38);
+  --color-faint-3: rgba(200, 195, 215, 0.28);
 
-  /* Lines & rules */
-  --color-hair: #e8e3f1;
-  --color-hair-list: #eae4f2;
-  --color-hair-archive: #ede7f3;
-  --color-fig-border: #e7e1ef;
-  --color-rule: #c9c2da;
+  /* Lines & rules (the grid's blue) */
+  --color-hair: rgba(150, 170, 255, 0.12);
+  --color-hair-list: rgba(150, 170, 255, 0.1);
+  --color-hair-archive: rgba(150, 170, 255, 0.1);
+  --color-fig-border: rgba(150, 170, 255, 0.12);
+  --color-rule: rgba(150, 170, 255, 0.24);
 
-  /* Accent system */
-  --color-accent: #6741e0;
-  --color-avatar-bg: #ece6f7;
-  --color-avatar-border: #ddd2ef;
-  --color-subscribe-border: #d8d2e6;
-  --color-selection: #ddd5f6;
+  /* Accent: the photon ring's orange */
+  --color-accent: #ff9a4d;
+  --color-accent-soft: #ffb47a;
+  --color-avatar-bg: rgba(255, 154, 77, 0.09);
+  --color-avatar-border: rgba(255, 154, 77, 0.35);
+  --color-subscribe-border: rgba(150, 170, 255, 0.16);
+  --color-selection: rgba(255, 154, 77, 0.3);
 
   /* Code & figure tints */
-  --color-inline-code: #efe9f7;
-  --color-stripe-a: #f1ecf8;
-  --color-stripe-b: #ebe5f4;
-  --color-quote: #202734;
+  --color-inline-code: rgba(150, 170, 255, 0.08);
+  --color-stripe-a: rgba(150, 170, 255, 0.05);
+  --color-stripe-b: rgba(150, 170, 255, 0.08);
+  --color-quote: #e9dccd;
 
-  /* Type families */
-  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* Type families: Pretendard throughout, a mono for code */
+  --font-serif: "Pretendard", system-ui, sans-serif;
+  --font-sans: "Pretendard", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* Entry animation */
+  /* Entry animations */
   --animate-fade-up: fade-up 0.5s ease both;
+  /* a post page surfaces out of the dark it was opened into */
+  --animate-surface: surface 0.55s ease both;
+
+  @keyframes surface {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 
   @keyframes fade-up {
     from {
@@ -66,6 +89,10 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+  }
+  html {
+    color-scheme: dark;
+    background: var(--color-bg);
   }
   body {
     background: var(--color-bg);
@@ -120,9 +147,9 @@
    ============================================================ */
 .prose {
   max-width: none;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 17px;
-  line-height: 1.68;
+  line-height: 1.85;
   color: var(--color-body);
 
   --tw-prose-body: var(--color-body);
@@ -137,30 +164,20 @@
 }
 
 .prose p {
-  margin: 0 0 22px;
-}
-
-/* Floated drop-cap on the opening paragraph only */
-.prose > p:first-of-type::first-letter {
-  float: left;
-  padding: 6px 12px 0 0;
-  font-size: 46px;
-  font-weight: 500;
-  line-height: 0.82;
-  color: var(--color-ink);
+  margin: 0 0 1.35em;
 }
 
 .prose h2 {
-  margin: 38px 0 14px;
-  font-family: var(--font-serif);
+  margin: 2.4em 0 0.8em;
+  font-family: var(--font-sans);
   font-size: 21px;
-  font-weight: 600;
+  font-weight: 620;
   line-height: 1.25;
   letter-spacing: -0.01em;
 }
 .prose h3 {
   margin: 30px 0 12px;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 18px;
   font-weight: 600;
 }
@@ -176,11 +193,12 @@
   content: "";
 }
 .prose code {
-  padding: 0px 0px;
+  padding: 1px 4px;
   border-radius: 5px;
   background: var(--color-inline-code);
+  color: #ffcfa6;
   font-family: var(--font-mono);
-  font-size: 14px;
+  font-size: 0.88em;
   font-weight: 400;
 }
 
@@ -198,6 +216,7 @@
   padding: 0;
   border-radius: 0;
   background: none;
+  color: inherit;
   font: inherit;
 }
 
@@ -272,21 +291,14 @@
   }
 }
 
-/* Centered pull quote */
+/* Quotes: a rule of the photon ring's light */
 .prose blockquote {
-  margin: 36px 0;
-  padding: 0 24px;
-  border: 0;
-  text-align: center;
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 21px;
-  font-weight: 500;
-  line-height: 1.45;
+  margin: 1.8em 0;
+  padding: 0.2em 0 0.2em 20px;
+  border-left: 2px solid rgba(255, 154, 77, 0.55);
+  font-style: normal;
+  font-weight: 400;
   color: var(--color-quote);
-}
-.prose blockquote p {
-  margin: 0;
 }
 .prose blockquote p::before,
 .prose blockquote p::after {
@@ -308,9 +320,10 @@
   color: var(--color-faint-2);
 }
 .prose img {
+  display: block;
   max-width: 100%;
-  border-radius: 4px;
-  border: 1px solid var(--color-fig-border);
+  margin: 1.6em auto;
+  border-radius: 6px;
 }
 .prose .katex-display {
   margin: 28px 0;

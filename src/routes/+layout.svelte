@@ -2,16 +2,13 @@
   import "../app.css";
   import "katex/dist/katex.min.css";
   import type { Snippet } from "svelte";
-  import Header from "$lib/components/Header.svelte";
-  import Footer from "$lib/components/Footer.svelte";
+  import Sky from "$lib/components/Sky.svelte";
+  import { initLang } from "$lib/i18n.svelte";
 
   let { children }: { children: Snippet } = $props();
+
+  $effect(() => initLang());
 </script>
 
-<div class="flex min-h-screen flex-col">
-  <Header />
-  <div class="flex-1">
-    {@render children()}
-  </div>
-  <Footer />
-</div>
+<Sky />
+{@render children()}

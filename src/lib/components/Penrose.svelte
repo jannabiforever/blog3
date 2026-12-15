@@ -1,0 +1,86 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { goto, replaceState } from "$app/navigation";
+  import { resolve } from "$app/paths";
+  import { site } from "$lib/config";
+  import { i18n, t } from "$lib/i18n.svelte";
+  import { createPenrose } from "$lib/penrose/engine.js";
+  import { UNIVERSES, universeOf } from "$lib/universes";
+
+  type Post = { slug: string; title: string; date: string; category: string };
+  let { posts, select = null }: { posts: Post[]; select?: string | null } = $props();
+
+  let canvas: HTMLCanvasElement;
+  let stage: HTMLDivElement;
+  let engine: ReturnType<typeof createPenrose> | null = null;
+  let liveText = $state("");
+
+  const strings = (lang: "ko" | "en") => ({
+    names: [lang === "ko" ? "메인" : "Main", ...UNIVERSES.map((u) => u[lang])],
+    copyright: lang === "ko" ? "© 2026 유정인" : "© 2026 Jungin Yu",
+    newPost: lang === "ko" ? "새 글" : "New post",
+    label: lang === "ko" ? "우주" : "universe",
+  });
+
+  $effect(() => {
+    // built once per visit; a later ?p= (set just before leaving for a post) must not rebuild it
+    const e = untrack(() =>
+      createPenrose({
+        canvas,
+        title: site.name,
+        posts: posts.map((p) => ({
+          slug: p.slug,
+          title: p.title,
+          date: p.date,
+          universe: UNIVERSES.indexOf(universeOf(p.category)) + 1,
+        })),
+        strings,
+        lang: untrack(() => i18n.lang),
+        owner: false,
+        select,
+        onOpen: (slug: string) => {
+          // coming back lands inside this post's universe, climbing out of its event
+          // eslint-disable-next-line svelte/no-navigation-without-resolve
+          replaceState(`${resolve("/")}?p=${encodeURIComponent(slug)}`, {});
+          goto(resolve("/posts/[slug]", { slug }));
+        },
+        onWrite: () => goto(resolve("/write/[slug]", { slug: "new" })),
+        onLive: (text: string) => (liveText = text),
+      }),
+    );
+    engine = e;
+    stage.focus({ preventScroll: true });
+
+    // the page is CDN-cached for everyone, so whether you're the owner is asked separately
+    fetch(resolve("/api/me"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => e.setOwner(Boolean(me?.owner)))
+      .catch(() => {});
+
+    return () => {
+      e.destroy();
+      engine = null;
+    };
+  });
+
+  $effect(() => {
+    const lang = i18n.lang;
+    untrack(() => engine?.setLang(lang));
+  });
+</script>
+
+<!-- the diagram is one keyboard stop: arrows move, Enter opens, Esc goes back to Main -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div
+  bind:this={stage}
+  tabindex="0"
+  role="application"
+  aria-label={t("diagram")}
+  class="h-full w-full outline-none"
+>
+  <canvas
+    bind:this={canvas}
+    class="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
+  ></canvas>
+</div>
+<p class="sr-only" aria-live="polite">{liveText}</p>
