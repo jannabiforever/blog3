@@ -2,13 +2,6 @@
   import { site } from "$lib/config";
   import Eyebrow from "$lib/components/Eyebrow.svelte";
 
-  /**
-   * Newsletter signup. The site is fully static (no backend), so the form
-   * posts to Buttondown's public embed-subscribe endpoint. With JS we intercept
-   * and POST via `fetch` (mode "no-cors", since the endpoint isn't CORS-readable)
-   * and optimistically confirm — Buttondown then sends a double-opt-in email.
-   * Without JS the native `action`/`method` still submits to Buttondown.
-   */
   const { username } = site.newsletter;
   const enabled = username.length > 0;
   const action = `https://buttondown.com/api/emails/embed-subscribe/${username}`;
@@ -16,14 +9,16 @@
   type Status = "idle" | "submitting" | "success" | "error";
   let status = $state<Status>("idle");
   let email = $state("");
-  let trap = $state(""); // honeypot: bots fill it, humans never see it
+  let honeypot = $state("");
 
   async function subscribe(event: SubmitEvent) {
     event.preventDefault();
-    if (trap || status === "submitting" || !email) return;
+    if (honeypot || status === "submitting" || !email) return;
 
     status = "submitting";
     try {
+      // Buttondown's endpoint isn't CORS-readable, so the no-cors response is
+      // opaque and success can't be checked.
       await fetch(action, {
         method: "POST",
         mode: "no-cors",
@@ -87,11 +82,10 @@
         disabled={status === "submitting"}
         class="flex-1 rounded-full border border-subscribe-border bg-surface px-3.5 py-2.5 font-sans text-[14px] text-ink focus:border-accent focus:outline-none disabled:opacity-60"
       />
-      <!-- Honeypot: off-screen, never tabbed to, not autofilled. -->
       <input
         type="text"
         name="hp-website"
-        bind:value={trap}
+        bind:value={honeypot}
         tabindex="-1"
         autocomplete="off"
         aria-hidden="true"

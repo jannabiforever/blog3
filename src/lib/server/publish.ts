@@ -3,12 +3,6 @@ import { isValidSlug, parsePostSource, type ParsedPost } from "./post-source";
 import { fileSlugs } from "./posts";
 import { deleteReactions, deleteRuntimePost, getRuntimePost, putRuntimePost } from "./store";
 
-/**
- * Publish/delete runtime posts. Shared by the HTTP API (`/api/posts/[slug]`)
- * and the web editor (`/write`), which both check the owner's credential
- * before calling in here.
- */
-
 export class PublishError extends Error {
   constructor(
     readonly status: 400 | 404 | 409 | 413 | 422,
@@ -20,7 +14,6 @@ export class PublishError extends Error {
 
 export const MAX_POST_BYTES = 1024 * 1024;
 
-/** Slugs the editor uses for its own pages, so a post can't shadow them. */
 const RESERVED = new Set(["new", "login", "preview"]);
 
 export function checkSlug(slug: string) {
@@ -33,7 +26,6 @@ export function checkSlug(slug: string) {
 }
 
 export interface PublishResult {
-  slug: string;
   parsed: ParsedPost;
   created: boolean;
   cachePurged: boolean;
@@ -54,7 +46,7 @@ export async function publishPost(slug: string, raw: string): Promise<PublishRes
 
   const created = (await getRuntimePost(slug)) === null;
   await putRuntimePost(slug, raw);
-  return { slug, parsed, created, cachePurged: await purgePostsCache() };
+  return { parsed, created, cachePurged: await purgePostsCache() };
 }
 
 export async function unpublishPost(slug: string): Promise<{ cachePurged: boolean }> {

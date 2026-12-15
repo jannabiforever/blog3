@@ -1,8 +1,4 @@
 <script lang="ts">
-  /**
-   * Article / featured figure. With no `src` it renders the design's
-   * diagonal-striped placeholder; pass `src` once real artwork exists.
-   */
   let {
     ratio = "16/9",
     caption = "",

@@ -4,17 +4,6 @@ import { dev } from "$app/environment";
 import { getStore } from "@netlify/blobs";
 import type { ReactionDoc } from "./reactions";
 
-/**
- * Storage for posts published at runtime (through `/api/posts/[slug]`).
- *
- * Production: a Netlify Blobs store, one blob per post (key = slug, value =
- * the raw Markdown including frontmatter). Strong consistency so a post is
- * readable the moment the publish request returns.
- *
- * `pnpm dev`: a gitignored `.runtime-posts/` folder, so the API can be tried
- * locally without a Netlify environment.
- */
-
 export interface StoredPost {
   slug: string;
   raw: string;
@@ -27,10 +16,8 @@ interface PostStore {
   delete(slug: string): Promise<void>;
 }
 
-const STORE_NAME = "posts";
-
 function blobStore(): PostStore {
-  const store = getStore({ name: STORE_NAME, consistency: "strong" });
+  const store = getStore({ name: "posts", consistency: "strong" });
   return {
     list: async () => (await store.list()).blobs.map((b) => b.key),
     get: (slug) => store.get(slug, { type: "text" }),
@@ -79,39 +66,30 @@ export const getRuntimePost = (slug: string) => store().get(slug);
 export const putRuntimePost = (slug: string, raw: string) => store().set(slug, raw);
 export const deleteRuntimePost = (slug: string) => store().delete(slug);
 
-// ---------------------------------------------------------------------------
-// Reactions: one JSON document per post slug (see ./reactions).
-// ---------------------------------------------------------------------------
-
-const REACTIONS_STORE = "reactions";
+const reactionBlobs = () => getStore({ name: "reactions", consistency: "strong" });
+const reactionFiles = () => fileStore(".runtime-posts/.reactions");
 
 export async function getReactions(slug: string): Promise<ReactionDoc | null> {
   if (dev) {
-    const raw = await fileStore(".runtime-posts/.reactions").get(slug);
+    const raw = await reactionFiles().get(slug);
     return raw === null ? null : (JSON.parse(raw) as ReactionDoc);
   }
-  const store = getStore({ name: REACTIONS_STORE, consistency: "strong" });
-  return (await store.get(slug, { type: "json" })) as ReactionDoc | null;
+  return (await reactionBlobs().get(slug, { type: "json" })) as ReactionDoc | null;
 }
 
-/**
- * Read-modify-write a post's reactions. In production this uses the blob's
- * ETag as a compare-and-swap, retrying if someone else reacted in between,
- * so two simultaneous clicks can't overwrite each other.
- */
 export async function updateReactions(
   slug: string,
   change: (doc: ReactionDoc) => ReactionDoc,
 ): Promise<ReactionDoc> {
   if (dev) {
-    const files = fileStore(".runtime-posts/.reactions");
+    const files = reactionFiles();
     const raw = await files.get(slug);
     const next = change(raw === null ? {} : (JSON.parse(raw) as ReactionDoc));
     await files.set(slug, JSON.stringify(next));
     return next;
   }
 
-  const store = getStore({ name: REACTIONS_STORE, consistency: "strong" });
+  const store = reactionBlobs();
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await store.getWithMetadata(slug, { type: "json" });
     const next = change((current?.data as ReactionDoc | undefined) ?? {});
@@ -124,6 +102,5 @@ export async function updateReactions(
 }
 
 export async function deleteReactions(slug: string): Promise<void> {
-  if (dev) return fileStore(".runtime-posts/.reactions").delete(slug);
-  await getStore({ name: REACTIONS_STORE, consistency: "strong" }).delete(slug);
+  await (dev ? reactionFiles() : reactionBlobs()).delete(slug);
 }

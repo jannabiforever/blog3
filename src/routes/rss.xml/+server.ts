@@ -2,7 +2,6 @@ import { getAllPosts } from "$lib/server/posts";
 import { postsCacheHeaders } from "$lib/server/cache";
 import { site } from "$lib/config";
 
-// Rendered on demand (CDN-cached) so posts published at runtime show up.
 export const prerender = false;
 
 function escapeXml(value: string): string {

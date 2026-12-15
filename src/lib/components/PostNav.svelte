@@ -2,7 +2,6 @@
   import { resolve } from "$app/paths";
   import type { PostMeta } from "$lib/types";
 
-  /** Previous / next pager. Either side may be null (no wrap-around). */
   let { prev, next }: { prev: PostMeta | null; next: PostMeta | null } = $props();
 
   const dir = "mb-2 font-mono text-[11px] uppercase tracking-[0.06em] text-faint-2";

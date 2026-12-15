@@ -1,18 +1,9 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-/**
- * "Sign in with GitHub", via a GitHub OAuth app.
- *
- * No scopes are requested: we only read who you are (`GET /user`), put the
- * numeric id and login in our own signed session cookie, and throw the GitHub
- * token away. Whether you're the owner is decided from the id (see hooks).
- */
-
 export const STATE_COOKIE = "github_oauth_state";
 export const NEXT_COOKIE = "github_oauth_next";
 export const CALLBACK_PATH = "/auth/github/callback";
 
-/** Only same-site paths are allowed as a post-sign-in destination. */
 export function safeNext(next: string | null | undefined, fallback = "/"): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
     return fallback;
@@ -25,7 +16,6 @@ export interface GithubApp {
   clientSecret: string;
 }
 
-/** The OAuth app from env, or null if sign-in with GitHub isn't set up. */
 export function githubApp(env: Record<string, string | undefined>): GithubApp | null {
   const clientId = env.GITHUB_CLIENT_ID;
   const clientSecret = env.GITHUB_CLIENT_SECRET;
@@ -53,7 +43,6 @@ export function authorizeUrl(app: GithubApp, redirectUri: string, state: string)
   return url.href;
 }
 
-/** Exchange the callback `code` for the GitHub user it belongs to. */
 export async function githubUser(
   app: GithubApp,
   code: string,

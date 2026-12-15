@@ -2,11 +2,6 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
 
-  /**
-   * Emoji reactions under a post. Loaded in the browser after the page, so
-   * the post itself can stay CDN-cached. Reacting needs GitHub sign-in; one
-   * of each emoji per person, and clicking again takes it back.
-   */
   let { slug }: { slug: string } = $props();
 
   type Summary = {
@@ -28,7 +23,6 @@
   }
 
   $effect(() => {
-    void slug; // reload when navigating between posts
     load();
   });
 
@@ -39,7 +33,6 @@
       return;
     }
 
-    // Optimistic update; the server's answer replaces it.
     const had = data.mine.includes(emoji);
     data.counts[emoji] += had ? -1 : 1;
     data.mine = had ? data.mine.filter((e) => e !== emoji) : [...data.mine, emoji];
@@ -95,7 +88,6 @@
           <button class="underline hover:text-ink">sign out</button>
         </form>
       {:else}
-        <!-- signInHref is resolve("/auth/github") plus a query string. -->
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
         <a href={signInHref} data-sveltekit-reload class="underline hover:text-ink">
           Sign in with GitHub</a

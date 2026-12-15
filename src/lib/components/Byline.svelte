@@ -1,7 +1,6 @@
 <script lang="ts">
   import { dottedDate } from "$lib/utils/date";
 
-  /** Avatar + author name + "date · readtime" meta line. */
   let {
     name,
     initials,

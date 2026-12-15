@@ -6,15 +6,6 @@ import { isEmoji, summarize, toggleReaction } from "$lib/server/reactions";
 import { getReactions, updateReactions } from "$lib/server/store";
 import type { RequestHandler } from "./$types";
 
-/**
- * Emoji reactions on a post.
- *
- *   GET  → { counts, mine, user, enabled }   (anyone)
- *   POST emoji=<emoji> → toggles it           (signed-in GitHub users)
- *
- * Fetched by the browser after the (CDN-cached) post page loads, so it is
- * never cached itself.
- */
 export const prerender = false;
 
 const noStore = { "cache-control": "private, no-store" };

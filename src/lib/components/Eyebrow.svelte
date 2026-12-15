@@ -1,11 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /**
-   * Mono uppercase micro-label used for category tags and section headers.
-   * `tone` picks the color; `tracking` / `mb` vary per placement (kept inline
-   * because they're dynamic per instance).
-   */
   const TONE = {
     accent: "text-accent",
     section: "text-faint-3",

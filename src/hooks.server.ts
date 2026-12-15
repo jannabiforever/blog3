@@ -7,14 +7,11 @@ import { readSession, SESSION_COOKIE } from "$lib/server/session";
 const EDITOR = /^\/write(\/|$)/;
 const LOGIN = "/write/login";
 
-/**
- * Who's signed in (any GitHub user, or the owner) and the gate for the
- * editor. The gate lives here, not in a layout load: SvelteKit runs form
- * actions and `+server` handlers without running layout loads, so a guard
- * there would leave the save/delete actions open.
- */
+// The editor gate lives here, not in a layout load: SvelteKit runs form
+// actions and `+server` handlers without running layout loads, so a guard
+// there would leave the save/delete actions open.
 export const handle: Handle = async ({ event, resolve }) => {
-  // Prerendering (About, Subscribe) has no request cookies or runtime env.
+  // Prerendering has no request cookies or runtime env.
   if (building) {
     event.locals.user = null;
     event.locals.owner = false;

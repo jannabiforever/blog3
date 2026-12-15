@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Publish or remove a runtime post on the live site — no rebuild needed.
- *
- *   pnpm blog publish path/to/my-post.md   # slug = filename minus .md
- *   pnpm blog publish draft.md --slug my-post
- *   pnpm blog delete my-post
- *
- * Env:
- *   BLOG_PUBLISH_TOKEN  the same secret configured on Netlify (required)
- *   BLOG_URL            site origin (default: https://www.yujungin.com;
- *                       use http://localhost:5173 against `pnpm dev`)
- */
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";

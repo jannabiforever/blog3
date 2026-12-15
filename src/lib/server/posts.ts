@@ -3,21 +3,6 @@ import { decodeFrontmatterAt, estimateReadTime, parsePostSource } from "./post-s
 import { getRuntimePost, listRuntimePosts } from "./store";
 import { renderMarkdown } from "./markdown/render";
 
-/**
- * Server-only post collection.
- *
- * Two sources are merged here:
- *   - "file" posts: `src/post/*.md`, compiled by mdsvex at build time.
- *     Bad frontmatter fails the build loudly, pointing at the file.
- *   - "runtime" posts: published through the owner-only API and kept in
- *     Netlify Blobs (see `./store`). They are validated on publish; one that
- *     somehow fails validation later is logged and skipped rather than taking
- *     the whole site down.
- *
- * Lives under `$lib/server` so SvelteKit guarantees it (and Effect) never
- * reach the client bundle.
- */
-
 const postModules = import.meta.glob<PostModule>("/src/post/*.md");
 const rawModules = import.meta.glob("/src/post/*.md", {
   query: "?raw",
@@ -27,7 +12,6 @@ const rawModules = import.meta.glob("/src/post/*.md", {
 
 const slugFromPath = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
 
-/** Slugs taken by build-time posts; runtime posts may not reuse them. */
 export const fileSlugs: ReadonlySet<string> = new Set(Object.keys(postModules).map(slugFromPath));
 
 async function getFilePosts(): Promise<PostMeta[]> {
@@ -62,15 +46,13 @@ async function getRuntimePosts(): Promise<PostMeta[]> {
   });
 }
 
-/** All published posts, newest first, with validated frontmatter (drafts excluded). */
 export async function getAllPosts(): Promise<PostMeta[]> {
   const [files, runtime] = await Promise.all([getFilePosts(), getRuntimePosts()]);
   return [...files, ...runtime]
     .filter((post) => !post.draft)
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
-/** Rendered HTML body of a runtime post, or null if it doesn't exist. */
 export async function getRuntimePostHtml(slug: string): Promise<string | null> {
   const raw = await getRuntimePost(slug);
   if (raw === null) return null;
@@ -78,10 +60,6 @@ export async function getRuntimePostHtml(slug: string): Promise<string | null> {
   return renderMarkdown(body);
 }
 
-/**
- * Whether `slug` is a published post (cheap: no full listing). Used by the
- * reactions API, which runs on every post view.
- */
 export async function isPublishedPost(slug: string): Promise<boolean> {
   if (fileSlugs.has(slug)) return true;
   const raw = await getRuntimePost(slug);
