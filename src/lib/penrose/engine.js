@@ -1,0 +1,1114 @@
+/* eslint-disable-next-line @typescript-eslint/ban-ts-comment */
+// @ts-nocheck -- canvas drawing code, ported from the design prototype; kept untyped on purpose.
+//
+// The home page: every post is an event in Minkowski spacetime (t = its date, x = a scatter),
+// drawn on a conformally compactified Penrose diamond. Selecting a post boosts and translates the
+// view so its neighbourhood keeps one shape; the grid, the light and the labels all bend with it.
+//
+// Main sits in the middle with one universe (category) beyond each edge. Switching universe is a
+// fast flight through one spacetime; opening a post falls into its event (the photon ring grows
+// over the screen) and then hands over to the post page.
+
+import { H2, autoFrame, mapF, place } from "./space";
+
+const OUT = { U: 1, L: 2, R: 3, D: 4 };
+const OPP = { U: "D", D: "U", L: "R", R: "L" };
+// screen-edge normals: U = upper-right, R = lower-right, D = lower-left, L = upper-left
+const NRM = {
+  U: [0.7071, -0.7071],
+  R: [0.7071, 0.7071],
+  D: [-0.7071, 0.7071],
+  L: [-0.7071, -0.7071],
+};
+const HOME = 0;
+const STRANDS = [-1, -0.62, -0.3, 0, 0.3, 0.62, 1];
+const FONT = '"Pretendard", system-ui, sans-serif';
+
+/**
+ * @param {object} o
+ * @param {HTMLCanvasElement} o.canvas
+ * @param {string} o.title the site name, written on Main
+ * @param {{ slug: string, title: string, date: string, universe: number }[]} o.posts universe is 1..4
+ * @param {(lang: "ko" | "en") => { names: string[], copyright: string, newPost: string, label: string }} o.strings
+ * @param {"ko" | "en"} o.lang
+ * @param {boolean} o.owner
+ * @param {string | null} o.select slug to start on (falling back out of its event)
+ * @param {(slug: string) => void} o.onOpen
+ * @param {() => void} o.onWrite
+ * @param {(text: string) => void} o.onLive
+ */
+export function createPenrose(o) {
+  const cv = o.canvas;
+  const ctx = cv.getContext("2d");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let owner = o.owner;
+  let S = o.strings(o.lang);
+
+  // events per universe, oldest first
+  const ALL = [[]];
+  for (let c = 1; c <= 4; c++) {
+    const list = o.posts.filter((p) => p.universe === c).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const ev = place(
+      list.map((p) => p.date),
+      c,
+    );
+    ALL.push(list.map((p, n) => ({ ...p, ...ev[n] })));
+  }
+
+  let posts = [];
+  let st = { t: 0, x: 0, eta: 0, s: 4 };
+  let goal = { ...st };
+  let cur = -1;
+  let uni = 0;
+  let W = 0;
+  let H = 0;
+  let k = 1;
+  let cx = 0;
+  let cy = 0;
+  let hoverDir = null;
+  const labelAt = {};
+  let clock = 0;
+  let hits = [];
+  let beams = [];
+  let trip = null;
+  let small = [];
+  let homeMesh = null;
+  let warp = null;
+  const gO = { t: 0, x: 0 }; // grid origin, carried across a universe switch so the grid never jumps
+  let dive = null;
+  let drag = null;
+  let springing = false;
+  let raf = 0;
+  let last = 0;
+  let alive = true;
+  const vel = { t: 0, x: 0, eta: 0, s: 0 };
+
+  const map = (t, x) => mapF(t, x, st);
+  const px = (X, T) => [cx + X * k, cy - T * k];
+  const catName = (c) => S.names[c];
+  const params = [];
+  for (let a = -1.565; a <= 1.565; a += 0.014) params.push(Math.tan(a) * 4);
+
+  function diamondPath() {
+    ctx.beginPath();
+    ctx.moveTo(...px(0, H2));
+    ctx.lineTo(...px(H2, 0));
+    ctx.lineTo(...px(0, -H2));
+    ctx.lineTo(...px(-H2, 0));
+    ctx.closePath();
+  }
+
+  function curve(f) {
+    ctx.beginPath();
+    let first = true;
+    for (const s of params) {
+      const [t, x] = f(s);
+      const [a, b] = px(...map(t, x));
+      if (first) ctx.moveTo(a, b);
+      else ctx.lineTo(a, b);
+      first = false;
+    }
+    ctx.stroke();
+  }
+
+  const grain = document.createElement("canvas");
+  grain.width = grain.height = 160;
+  {
+    const g = grain.getContext("2d");
+    const im = g.createImageData(160, 160);
+    for (let i = 0; i < im.data.length; i += 4) {
+      const v = Math.random() * 255;
+      im.data[i] = im.data[i + 1] = im.data[i + 2] = v;
+      im.data[i + 3] = Math.random() < 0.5 ? 14 : 0;
+    }
+    g.putImageData(im, 0, 0);
+  }
+  const grainPattern = ctx.createPattern(grain, "repeat");
+  const stars = Array.from({ length: 90 }, () => ({
+    X: (Math.random() * 2 - 1) * H2,
+    T: (Math.random() * 2 - 1) * H2,
+    a: Math.random(),
+  }));
+  const fade = (X, T) => {
+    const r = (Math.abs(X) + Math.abs(T)) / H2;
+    return Math.max(0, 1 - r * r);
+  };
+  const cl = (v) => Math.min(1, Math.max(0, v));
+
+  function resize() {
+    const r = cv.getBoundingClientRect();
+    const d = devicePixelRatio || 1;
+    W = r.width;
+    H = r.height;
+    cv.width = W * d;
+    cv.height = H * d;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    k = (Math.min(W, H) / 2 - 50) / H2;
+    cx = W / 2;
+    cy = H / 2;
+    buildHome();
+    buildSmall();
+    draw();
+  }
+
+  // --- drawing ----------------------------------------------------------------
+  function draw() {
+    if (!W) return;
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    diamondPath();
+    ctx.clip();
+    const bgG = ctx.createRadialGradient(cx, cy, 0, cx, cy, k * H2);
+    bgG.addColorStop(0, "#17111c");
+    bgG.addColorStop(0.6, "#0a080d");
+    bgG.addColorStop(1, "#020203");
+    ctx.fillStyle = bgG;
+    ctx.fillRect(0, 0, W, H);
+    // faint stars, fixed in compactified space (they are "at infinity")
+    for (const s of stars) {
+      const [a, b] = px(s.X, s.T);
+      const tw = 0.35 + 0.35 * Math.sin(clock * 0.8 + s.a * 20);
+      ctx.fillStyle = `rgba(235,229,220,${(tw * fade(s.X, s.T) * 0.5).toFixed(3)})`;
+      ctx.fillRect(a, b, 1.2, 1.2);
+    }
+    // a uniform lattice in (t,x): it looks the same wherever the view is, so flights never thin it out
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineWidth = 0.8;
+    {
+      const R2 = st.s * 40;
+      const DT = 1;
+      const DX = 0.7;
+      // far lines are thinned (every 3rd, 6th, 12th...); they sit squeezed at the edge anyway
+      const keep = (n, d) => {
+        if (d <= 3 * st.s) return true;
+        const m = 3 * Math.pow(2, Math.floor(Math.log2(d / (3 * st.s))));
+        return n % m === 0;
+      };
+      for (
+        let n = Math.ceil((st.t - gO.t - R2) / DT);
+        n <= Math.floor((st.t - gO.t + R2) / DT);
+        n++
+      ) {
+        const tt = gO.t + n * DT;
+        if (!keep(n, Math.abs(tt - st.t))) continue;
+        ctx.strokeStyle = n % 3 === 0 ? "rgba(150,170,255,.24)" : "rgba(150,170,255,.10)";
+        curve((s) => [tt, s + st.x]);
+      }
+      for (
+        let j = Math.ceil((st.x - gO.x - R2) / DX);
+        j <= Math.floor((st.x - gO.x + R2) / DX);
+        j++
+      ) {
+        const xx = gO.x + j * DX;
+        if (!keep(j, Math.abs(xx - st.x))) continue;
+        ctx.strokeStyle = j % 2 === 0 ? "rgba(150,170,255,.24)" : "rgba(150,170,255,.10)";
+        curve((s) => [s + st.t, xx]);
+      }
+    }
+    ctx.globalCompositeOperation = "source-over";
+    const vg = ctx.createRadialGradient(cx, cy, k * H2 * 0.35, cx, cy, k * H2 * 1.02);
+    vg.addColorStop(0, "rgba(2,2,3,0)");
+    vg.addColorStop(1, "rgba(2,2,3,.92)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+    drawBeams();
+    ctx.restore();
+
+    // the boundary at infinity
+    const eg = ctx.createLinearGradient(cx, cy + k * H2, cx, cy - k * H2);
+    eg.addColorStop(0, "rgba(150,170,255,.10)");
+    eg.addColorStop(0.5, "rgba(150,170,255,.22)");
+    eg.addColorStop(1, "rgba(150,170,255,.28)");
+    ctx.strokeStyle = eg;
+    ctx.lineWidth = 1;
+    diamondPath();
+    ctx.stroke();
+
+    // posts: glowing events; the selected one is a photon ring around a dark core
+    hits = [];
+    for (const p of cur < 0 ? [] : [posts[cur], ...posts.filter((q) => q.i !== cur)]) {
+      const [X, T] = map(p.t, p.x);
+      const [a, b] = px(X, T);
+      const lv = lit(p.i);
+      const fd = 0.25 + 0.75 * fade(X, T);
+      if (lv < 1) {
+        const R = 12;
+        const gg = ctx.createRadialGradient(a, b, 0, a, b, R);
+        gg.addColorStop(0, `rgba(220,225,255,${(0.35 * fd * (1 - lv)).toFixed(3)})`);
+        gg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(a, b, R, 0, 7);
+        ctx.fill();
+        ctx.fillStyle = `rgba(240,240,255,${(0.9 * fd * (1 - lv)).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(a, b, 2.4, 0, 7);
+        ctx.fill();
+      }
+      if (lv > 0) {
+        const R = 12 + 22 * lv;
+        const gg = ctx.createRadialGradient(a, b, 0, a, b, R);
+        gg.addColorStop(0, `rgba(255,170,100,${(0.55 * lv).toFixed(3)})`);
+        gg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(a, b, R, 0, 7);
+        ctx.fill();
+        const pulse = (1 + 0.06 * Math.sin(clock * 2)) * (0.6 + 0.4 * lv);
+        ctx.globalAlpha = lv;
+        ctx.strokeStyle = "rgba(255,190,130,.9)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(a, b, 9 * pulse, 0, 7);
+        ctx.stroke();
+        ctx.fillStyle = "#050407";
+        ctx.beginPath();
+        ctx.arc(a, b, 6.5 * pulse, 0, 7);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,154,77,.25)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(a, b, 18 * pulse, 0, 7);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      hits.push([a, b, p.i]);
+    }
+    if (uni === HOME) drawHomeTitle();
+    else drawLabels();
+
+    // neighbouring universes, written along each edge
+    ctx.font = `500 13px ${FONT}`;
+    ctx.letterSpacing = "0.08em";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const d in labelAt) delete labelAt[d];
+    for (const d in NRM) {
+      if (face[d] == null) continue;
+      const [nx, ny] = NRM[d];
+      const m = (k * H2) / Math.SQRT2 - 20;
+      labelAt[d] = [cx + nx * m, cy + ny * m];
+      ctx.save();
+      ctx.translate(cx + nx * m, cy + ny * m);
+      ctx.rotate(d === "U" || d === "D" ? Math.PI / 4 : -Math.PI / 4);
+      const ea = warp
+        ? warp.phase
+          ? Math.min(1, (clock - warp.born) / 0.5)
+          : Math.max(0, 1 - (clock - warp.born) / 0.3)
+        : 1;
+      ctx.globalAlpha = ea;
+      ctx.fillStyle = hoverDir === d ? "#ffb47a" : "rgba(200,195,215,.6)";
+      ctx.fillText(catName(face[d]), 0, 0);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.letterSpacing = "0px";
+    ctx.textBaseline = "alphabetic";
+
+    // film grain
+    const ox = (clock * 37) % 160;
+    const oy = (clock * 23) % 160;
+    ctx.save();
+    diamondPath();
+    ctx.clip();
+    ctx.translate(-ox, -oy);
+    ctx.fillStyle = grainPattern;
+    ctx.fillRect(ox, oy, W, H);
+    ctx.restore();
+    drawDive(); // last, unclipped: the ring grows past the diamond to fill the screen
+  }
+
+  // the camera rides the central strand's head, so the world translates with the light source
+  const tripP = () => {
+    const hd = cl((clock - trip.born - 0.045) / 1.0);
+    return 1 - Math.pow(1 - hd, 2.4);
+  };
+  // the new post lights up only when the light arrives; the old one goes dark as it leaves
+  function lit(i) {
+    if (!trip) return i === cur ? 1 : 0;
+    const e = clock - trip.born;
+    if (i === cur) return cl((e - 0.9) / 0.35);
+    if (i === trip.ai) return Math.max(0, 1 - e / 0.3);
+    return 0;
+  }
+
+  // From the old post to the new one, several strands of light travel along curves defined in
+  // (t,x), so every strand bends with the same conformal squeeze as the grid.
+  function drawBeams() {
+    if (!beams.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    for (const bm of beams) {
+      const A = posts[bm.a];
+      const B = posts[bm.b];
+      if (!A || !B) continue;
+      const dt = B.t - A.t;
+      const dx = B.x - A.x;
+      const L = Math.hypot(dt, dx) || 1;
+      const nt = -dx / L;
+      const nx = dt / L;
+      STRANDS.forEach((off, si) => {
+        const age = clock - bm.born - Math.abs(off) * 0.12 - si * 0.015;
+        const hd = cl(age / 1.0);
+        const he = 1 - Math.pow(1 - hd, 2.4);
+        const tl = cl((age - 0.28) / 1.0);
+        const te = 1 - Math.pow(1 - tl, 2.4);
+        if (te >= 1 || he <= 0) return;
+        const bow = off * L * 0.38 * (1 + 0.15 * Math.sin(si * 2.1));
+        const ct = (A.t + B.t) / 2 + nt * bow;
+        const cx2 = (A.x + B.x) / 2 + nx * bow;
+        const at = (u) => {
+          const m = 1 - u;
+          return [
+            m * m * A.t + 2 * m * u * ct + u * u * B.t,
+            m * m * A.x + 2 * m * u * cx2 + u * u * B.x,
+          ];
+        };
+        const pts = [];
+        const n = 28;
+        for (let i = 0; i <= n; i++) {
+          const u = te + ((he - te) * i) / n;
+          pts.push(px(...map(...at(u))));
+        }
+        const [h0, h1] = pts[pts.length - 1];
+        const [t0, t1] = pts[0];
+        const gr = ctx.createLinearGradient(t0, t1, h0, h1);
+        const w = 1 - Math.abs(off) * 0.45;
+        gr.addColorStop(0, "rgba(255,154,77,0)");
+        gr.addColorStop(1, `rgba(255,205,160,${(0.85 * w).toFixed(3)})`);
+        ctx.strokeStyle = gr;
+        ctx.lineWidth = 1.1 + 0.9 * w;
+        ctx.shadowColor = "rgba(255,154,77,.9)";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        pts.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+        ctx.stroke();
+        if (hd < 1) {
+          ctx.shadowBlur = 0;
+          const g = ctx.createRadialGradient(h0, h1, 0, h0, h1, 9);
+          g.addColorStop(0, `rgba(255,225,190,${(0.9 * w).toFixed(3)})`);
+          g.addColorStop(1, "rgba(255,154,77,0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(h0, h1, 9, 0, 7);
+          ctx.fill();
+        }
+      });
+    }
+    // arrival flash as the strands converge
+    for (const bm of beams) {
+      const B = posts[bm.b];
+      if (!B) continue;
+      const f = (clock - bm.born - 0.85) / 0.6;
+      if (f <= 0 || f >= 1) continue;
+      const [a, b] = px(...map(B.t, B.x));
+      const r = 14 + 40 * f;
+      const g = ctx.createRadialGradient(a, b, 0, a, b, r);
+      g.addColorStop(0, `rgba(255,200,150,${(0.5 * (1 - f)).toFixed(3)})`);
+      g.addColorStop(1, "rgba(255,154,77,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(a, b, r, 0, 7);
+      ctx.fill();
+    }
+    beams = beams.filter((bm) => clock - bm.born < 2);
+    ctx.restore();
+  }
+
+  // --- text glued to spacetime --------------------------------------------------
+  // A texture is cut into a triangle mesh; each vertex gets fixed (t,x) by inverting the map in
+  // frame F (where the text reads flat). Drawn with the live frame, it bends with the grid.
+  function tri(img, d, s0, s1, s2, p0, p1, p2) {
+    const [x0, y0] = s0;
+    const [x1, y1] = s1;
+    const [x2, y2] = s2;
+    const [u0, v0] = p0;
+    const [u1, v1] = p1;
+    const [u2, v2] = p2;
+    const den = x0 * (y2 - y1) - x1 * y2 + x2 * y1 + (x1 - x2) * y0;
+    if (!den) return;
+    const a = -(y0 * (u2 - u1) - y1 * u2 + y2 * u1 + (y1 - y2) * u0) / den;
+    const b = (y1 * v2 + y0 * (v1 - v2) - y2 * v1 + (y2 - y1) * v0) / den;
+    const c = (x0 * (u2 - u1) - x1 * u2 + x2 * u1 + (x1 - x2) * u0) / den;
+    const dd = -(x1 * v2 + x0 * (v1 - v2) - x2 * v1 + (x2 - x1) * v0) / den;
+    const e =
+      (x0 * (y2 * u1 - y1 * u2) + y0 * (x1 * u2 - x2 * u1) + (x2 * y1 - x1 * y2) * u0) / den;
+    const f =
+      (x0 * (y2 * v1 - y1 * v2) + y0 * (x1 * v2 - x2 * v1) + (x2 * y1 - x1 * y2) * v0) / den;
+    ctx.save();
+    // grow each triangle a hair so the seams between them don't show
+    const mx = (u0 + u1 + u2) / 3;
+    const my = (v0 + v1 + v2) / 3;
+    ctx.beginPath();
+    for (const [qx, qy] of [p0, p1, p2]) {
+      const ddx = qx - mx;
+      const ddy = qy - my;
+      const l = Math.hypot(ddx, ddy) || 1;
+      ctx.lineTo(qx + (ddx / l) * 0.6, qy + (ddy / l) * 0.6);
+    }
+    ctx.closePath();
+    ctx.clip();
+    ctx.transform(a, b, c, dd, e, f);
+    ctx.drawImage(img, 0, 0, img.width / d, img.height / d);
+    ctx.restore();
+  }
+
+  function meshFor(tex, w, h, ox0, oy0, F, NX, NY) {
+    const v = [];
+    for (let j = 0; j <= NY; j++)
+      for (let i = 0; i <= NX; i++) {
+        const sx = (i / NX) * w;
+        const sy = (j / NY) * h;
+        let X = (ox0 + sx) / k;
+        let T = -(oy0 + sy) / k;
+        const m = Math.abs(X) + Math.abs(T);
+        const lim = H2 * 0.985;
+        if (m > lim) {
+          X *= lim / m;
+          T *= lim / m;
+        }
+        const u = Math.tan(T - X) * Math.exp(-F.eta) * F.s;
+        const vv = Math.tan(T + X) * Math.exp(F.eta) * F.s;
+        v.push({ sx, sy, t: F.t + (u + vv) / 2, x: F.x + (vv - u) / 2 });
+      }
+    return { tex, w, h, ox0, oy0, NX, NY, d: devicePixelRatio || 1, v };
+  }
+
+  function drawCells(M, P, fn) {
+    const { NX, NY, d, v } = M;
+    const Sx = (n) => [v[n].sx, v[n].sy];
+    for (let i = 0; i < NX; i++) {
+      let u = (i + 0.5) / NX;
+      if (M.flip) u = 1 - u;
+      const al = fn ? fn(u) : 1;
+      if (al <= 0.01) continue;
+      ctx.globalAlpha = al;
+      for (let j = 0; j < NY; j++) {
+        const a = j * (NX + 1) + i;
+        const b = a + 1;
+        const c = a + NX + 1;
+        const e = c + 1;
+        tri(M.tex, d, Sx(a), Sx(b), Sx(e), P[a], P[b], P[e]);
+        tri(M.tex, d, Sx(a), Sx(e), Sx(c), P[a], P[e], P[c]);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Every post carries a full label (title, category and date), built for the frame the view
+  // settles into. It shows only near the middle; the selected one is bright.
+  function labelMesh(p, F) {
+    const d = devicePixelRatio || 1;
+    const [X, T] = mapF(p.t, p.x, F);
+    const a = X * k;
+    const b = -T * k;
+    const meta = `${catName(uni)} · ${p.date.replaceAll("-", ".")}`;
+    const tf = `600 17px ${FONT}`;
+    const mf = `12px ${FONT}`;
+    ctx.font = tf;
+    let tw = ctx.measureText(p.title).width;
+    ctx.font = mf;
+    tw = Math.max(tw, ctx.measureText(meta).width);
+    const pad = 4;
+    const w = Math.ceil(tw) + pad * 2;
+    const h = 46;
+    const off = 22;
+    let lx = a + off;
+    let ly = b - 9;
+    if (cx + lx + tw > W - 8) {
+      lx = a - off - tw;
+      if (cx + lx < 8) {
+        lx = Math.max(8, W - 8 - tw) - cx;
+        ly = b - 34;
+      }
+    }
+    const c = document.createElement("canvas");
+    const g = c.getContext("2d");
+    c.width = w * d;
+    c.height = h * d;
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.textBaseline = "middle";
+    g.font = tf;
+    g.fillStyle = "#f3ece2";
+    g.fillText(p.title, pad, 12);
+    g.font = mf;
+    g.fillStyle = "rgba(200,195,205,.75)";
+    g.fillText(meta, pad, 32);
+    const M = meshFor(c, w, h, lx - pad, ly - 12, F, Math.max(4, Math.ceil(w / 14)), 4);
+    M.pi = p.i;
+    M.flip = lx < a;
+    M.ax = a;
+    M.ay = b;
+    return M;
+  }
+
+  function buildSmall() {
+    small = [];
+    if (uni === HOME || cur < 0 || !W) return;
+    const F = { ...goal };
+    for (const p of posts) small.push(labelMesh(p, F));
+  }
+
+  function drawLabels() {
+    ctx.save();
+    diamondPath();
+    ctx.clip();
+    // as the light leaves, the old label's brightness drains into its dot; the new one kindles
+    // outward from its dot when the light arrives
+    const e = trip ? clock - trip.born : 0;
+    const g = 1.3 * cl(e / 0.5);
+    const r = 1.3 * cl((e - 0.9) / 0.55);
+    const dim = 0.42;
+    for (const M of small) {
+      const p = posts[M.pi];
+      if (!p) continue;
+      const [X, T] = map(p.t, p.x);
+      const vis = cl((0.62 - Math.hypot(X, T)) / 0.22) * (0.3 + 0.7 * fade(X, T));
+      if (vis <= 0.01) continue;
+      let fn;
+      if (trip && M.pi === cur) fn = (u) => vis * (dim + (1 - dim) * cl((r - u) / 0.3));
+      else if (trip && M.pi === trip.ai)
+        fn = (u) => vis * (dim + (1 - dim) * cl((1 - g - u) / 0.3 + 1));
+      else {
+        const al = vis * (M.pi === cur ? 1 : dim);
+        fn = () => al;
+      }
+      const Mo = trip && trip.prevSmall.get(M.pi);
+      if (trip && Mo && Mo.flip === M.flip && Mo.NX === M.NX && Mo.NY === M.NY) {
+        // morph from where it lay flat in the old view to where it lies flat in the new one
+        const q = tripP();
+        const P = M.v.map((pt, n) => {
+          const old = Mo.v[n];
+          const [a0, b0] = px(...map(old.t, old.x));
+          const [a1, b1] = px(...map(pt.t, pt.x));
+          return [a0 + (a1 - a0) * q, b0 + (b1 - b0) * q];
+        });
+        drawCells(M, P, fn);
+      } else if (trip) {
+        drawCells(
+          M,
+          M.v.map((pt) => px(...map(pt.t, pt.x))),
+          fn,
+        );
+      } else {
+        // at rest and while dragging, a label rides its dot flat
+        const [a, b] = px(X, T);
+        ctx.globalAlpha = fn(0);
+        ctx.drawImage(M.tex, a + M.ox0 - M.ax, b + M.oy0 - M.ay, M.w, M.h);
+        ctx.globalAlpha = 1;
+      }
+    }
+    ctx.restore();
+  }
+
+  // Main's title, glued to spacetime: it reads flat at rest and springs back after a drag.
+  function buildHome() {
+    if (!W) return;
+    const d = devicePixelRatio || 1;
+    const fs = Math.round(Math.max(28, Math.min(64, k * 0.3)));
+    const pad = 30;
+    const c = document.createElement("canvas");
+    const g = c.getContext("2d");
+    g.font = `650 ${fs}px ${FONT}`;
+    g.letterSpacing = "-0.02em";
+    const w = Math.ceil(g.measureText(o.title).width) + pad * 2;
+    const h = Math.ceil(fs * 1.9) + pad * 2 + (owner ? 34 : 0);
+    c.width = w * d;
+    c.height = h * d;
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = `650 ${fs}px ${FONT}`;
+    g.letterSpacing = "-0.02em";
+    g.shadowColor = "rgba(255,170,110,.45)";
+    g.shadowBlur = 24;
+    g.fillStyle = "#f6efe6";
+    g.fillText(o.title, w / 2, pad + fs * 0.55);
+    g.shadowBlur = 0;
+    g.letterSpacing = "0px";
+    g.font = `13px ${FONT}`;
+    g.fillStyle = "rgba(200,195,215,.45)";
+    g.fillText(S.copyright, w / 2, pad + fs * 1.35 + 8);
+    const ny = pad + fs * 1.35 + 8 + 30;
+    if (owner) {
+      g.font = `500 13px ${FONT}`;
+      g.letterSpacing = ".06em";
+      g.fillStyle = "rgba(255,180,122,.85)";
+      g.fillText(`+ ${S.newPost}`, w / 2, ny);
+    }
+    const NX = 36;
+    const NY = 8;
+    const sc = 4;
+    const top = -(pad + fs * 0.55);
+    const toEvent = (X, T) => {
+      const u = Math.tan(T - X);
+      const v = Math.tan(T + X);
+      return { t: ((u + v) / 2) * sc, x: ((v - u) / 2) * sc };
+    };
+    homeMesh = { NX, NY, d, tex: c, v: [], nw: owner ? toEvent(0, -(ny + top) / k) : null };
+    for (let j = 0; j <= NY; j++)
+      for (let i = 0; i <= NX; i++) {
+        const sx = (i / NX) * w;
+        const sy = (j / NY) * h;
+        homeMesh.v.push({ sx, sy, ...toEvent((sx - w / 2) / k, -(sy + top) / k) });
+      }
+  }
+
+  function drawHomeTitle() {
+    if (!homeMesh) return;
+    ctx.save();
+    diamondPath();
+    ctx.clip();
+    drawCells(
+      homeMesh,
+      homeMesh.v.map((q) => px(...map(q.t, q.x))),
+      null,
+    );
+    if (homeMesh.nw) hits.push([...px(...map(homeMesh.nw.t, homeMesh.nw.x)), "new"]);
+    ctx.restore();
+  }
+
+  // --- selection --------------------------------------------------------------
+  function live() {
+    const p = posts[cur];
+    o.onLive(
+      p ? `${catName(uni)} ${S.label}. ${p.title}, ${p.date}` : `${o.title}. ${S.copyright}`,
+    );
+  }
+
+  function go(i) {
+    if (i < 0 || i >= posts.length) return;
+    const B = posts[i];
+    const f = autoFrame(posts, i);
+    goal = { t: B.t, x: B.x, eta: f.eta, s: f.s };
+    springing = false;
+    const prevSmall = small;
+    const prev = cur;
+    cur = i;
+    buildSmall();
+    if (i !== prev && prev >= 0 && !reduce) {
+      beams.push({ a: prev, b: i, born: clock });
+      trip = {
+        prevSmall: new Map(prevSmall.map((M) => [M.pi, M])),
+        a: posts[prev],
+        b: B,
+        born: clock,
+        from: { ...st },
+        to: { ...goal },
+        ai: prev,
+      };
+    }
+    live();
+    kick();
+  }
+
+  // Main sits in the middle with one universe beyond each edge. Inside a universe only the
+  // opposite edge is open, and it leads back to Main.
+  const layout = (c) => {
+    if (c === HOME) return { F: HOME, ...OUT };
+    const d = Object.keys(OUT).find((key) => OUT[key] === c);
+    return { F: c, [OPP[d]]: HOME };
+  };
+  let face = layout(HOME);
+
+  function enter(c, at = -1) {
+    uni = c;
+    posts = c === HOME ? [] : ALL[c].map((p, i) => ({ ...p, i }));
+    cur = at >= 0 ? at : posts.length - 1;
+    beams = [];
+    trip = null;
+    small = [];
+    if (cur < 0) {
+      st = { t: 0, x: 0, eta: 0, s: 4 };
+      goal = { ...st };
+      return;
+    }
+    const f = autoFrame(posts, cur);
+    st = { t: posts[cur].t, x: posts[cur].x, ...f };
+    goal = { ...st };
+    buildSmall();
+  }
+
+  // Switching universe: the view rushes toward the chosen edge until the old posts are crushed
+  // onto infinity, then the next universe streams in from the opposite side and settles.
+  const wdir = (d) => [-NRM[d][1], NRM[d][0]]; // screen edge normal -> (t,x) direction
+  const reach = (q) => Math.tan(Math.min(q, 1) * H2 * 0.97);
+  function warpStart(dir, q0 = 0) {
+    if (warp || face[dir] == null) return;
+    beams = [];
+    trip = null;
+    springing = false;
+    if (reduce) {
+      face = layout(face[dir]);
+      enter(face.F);
+      live();
+      kick();
+      return;
+    }
+    warp = { dir, born: clock - Math.sqrt(q0) * 0.38, phase: 0, base: { ...goal } };
+    kick();
+  }
+  function warpStep() {
+    const w = warp;
+    const [vt, vx] = wdir(w.dir);
+    const e = clock - w.born;
+    if (w.phase === 0) {
+      const q = Math.min(1, e / 0.38);
+      const L = reach(q * q) * w.base.s;
+      st.t = w.base.t + vt * L;
+      st.x = w.base.x + vx * L;
+      if (q >= 1) {
+        const old = { ...st };
+        face = layout(face[w.dir]);
+        enter(face.F);
+        w.base = { ...goal };
+        w.from = { eta: old.eta, s: old.s };
+        const nt = w.base.t - vt * reach(1) * w.base.s;
+        const nx = w.base.x - vx * reach(1) * w.base.s;
+        gO.t += nt - old.t;
+        gO.x += nx - old.x;
+        w.phase = 1;
+        w.born = clock;
+        live();
+      }
+    }
+    if (w.phase === 1) {
+      const q = Math.min(1, (clock - w.born) / 0.6);
+      const r = 1 - q;
+      const L = reach(r * r * r) * w.base.s;
+      st.t = w.base.t - vt * L;
+      st.x = w.base.x - vx * L;
+      const m = 1 - r * r * r;
+      st.eta = w.from.eta + (w.base.eta - w.from.eta) * m;
+      st.s = w.from.s + (w.base.s - w.from.s) * m;
+      if (q >= 1) {
+        st = { ...goal };
+        warp = null;
+      }
+    }
+  }
+
+  // --- falling into an event --------------------------------------------------
+  function drawDive() {
+    if (!dive) return;
+    const e = Math.min(1, (clock - dive.born) / 0.8);
+    let q = dive.dir > 0 ? e : 1 - e;
+    q = q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2;
+    const x = dive.x + (cx - dive.x) * q;
+    const y = dive.y + (cy - dive.y) * q;
+    const R = 9 + q * Math.hypot(W, H) * 0.75;
+    ctx.save();
+    ctx.fillStyle = "#050407";
+    ctx.beginPath();
+    ctx.arc(x, y, R, 0, 7);
+    ctx.fill();
+    ctx.shadowColor = "rgba(255,154,77,.9)";
+    ctx.shadowBlur = 24 + 40 * q;
+    ctx.strokeStyle = `rgba(255,190,130,${(0.95 - 0.55 * q).toFixed(3)})`;
+    ctx.lineWidth = 1.6 + 5 * q;
+    ctx.beginPath();
+    ctx.arc(x, y, R, 0, 7);
+    ctx.stroke();
+    ctx.restore();
+    if (e >= 1) {
+      if (dive.dir > 0 && !dive.fired) {
+        dive.fired = true;
+        o.onOpen(posts[cur].slug);
+      } else if (dive.dir < 0) dive = null;
+    }
+  }
+
+  function openPost() {
+    if (cur < 0 || dive) return;
+    const [a, b] = px(...map(posts[cur].t, posts[cur].x));
+    dive = reduce ? { x: cx, y: cy, born: clock - 1, dir: 1 } : { x: a, y: b, born: clock, dir: 1 };
+    kick();
+  }
+
+  // --- animation loop -----------------------------------------------------------
+  function kick() {
+    if (!raf && alive) raf = requestAnimationFrame(step);
+  }
+  function step(now) {
+    raf = 0;
+    const dt = Math.min(0.05, (now - (last || now)) / 1000);
+    last = now;
+    clock += dt;
+    const f = reduce ? 1 : 1 - Math.pow(0.0005, dt);
+    if (warp) {
+      warpStep();
+      draw();
+      kick();
+      return;
+    }
+    if (trip && drag) trip = null;
+    if (trip) {
+      const q = tripP();
+      const { a: A, b: B, from: F, to: G } = trip;
+      st.t = A.t + (B.t - A.t) * q;
+      st.x = A.x + (B.x - A.x) * q;
+      st.eta = F.eta + (G.eta - F.eta) * q;
+      st.s = F.s + (G.s - F.s) * q;
+      vel.t = vel.x = 0;
+      if (clock - trip.born > 1.4) {
+        trip = null;
+        st = { ...goal };
+      }
+      draw();
+      kick();
+      return;
+    }
+    const springy = !drag && !reduce && springing;
+    for (const key of ["t", "x", "eta", "s"]) {
+      const d = goal[key] - st[key];
+      if (springy && (key === "t" || key === "x")) {
+        vel[key] = (vel[key] + d * 90 * dt) * Math.pow(0.0003, dt);
+        st[key] += vel[key] * dt;
+        if (Math.abs(d) < 1e-4 && Math.abs(vel[key]) < 1e-3) {
+          st[key] = goal[key];
+          vel[key] = 0;
+        }
+      } else {
+        vel[key] = 0;
+        st[key] = Math.abs(d) > 1e-4 ? st[key] + d * f : goal[key];
+      }
+    }
+    if (
+      springing &&
+      Math.abs(goal.t - st.t) < 1e-4 &&
+      Math.abs(goal.x - st.x) < 1e-4 &&
+      !vel.t &&
+      !vel.x
+    )
+      springing = false;
+    draw();
+    const moving = Object.keys(goal).some((key) => Math.abs(goal[key] - st[key]) > 1e-4);
+    if (!reduce || moving || dive) kick();
+  }
+
+  // --- input --------------------------------------------------------------------
+  // screen point -> offset (dt,dx) from the view origin, at the current boost and scale
+  function unmap(ex, ey) {
+    const r = cv.getBoundingClientRect();
+    let X = (ex - r.left - cx) / k;
+    let T = (cy - (ey - r.top)) / k;
+    const m = Math.abs(X) + Math.abs(T);
+    const lim = H2 * 0.94;
+    if (m > lim) {
+      X *= lim / m;
+      T *= lim / m;
+    }
+    const u = Math.tan(T - X) * Math.exp(-st.eta);
+    const v = Math.tan(T + X) * Math.exp(st.eta);
+    return [((u + v) / 2) * st.s, ((v - u) / 2) * st.s];
+  }
+  function labelHit(e) {
+    const r = cv.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    for (const d in labelAt) {
+      const [a, b] = labelAt[d];
+      if (Math.hypot(a - x, b - y) < 34) return d;
+    }
+    return null;
+  }
+  function hitAt(e) {
+    const r = cv.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    let best = null;
+    let bd = 22;
+    for (const [a, b, i] of hits) {
+      const d = Math.hypot(a - x, b - y);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  // the inner part of the diamond pans; dragging the rim inward crosses that edge
+  function onDown(e) {
+    if (warp || dive) return;
+    const r = cv.getBoundingClientRect();
+    const X = (e.clientX - r.left - cx) / k;
+    const T = (cy - (e.clientY - r.top)) / k;
+    const rim = Math.abs(X) + Math.abs(T) > H2 * 0.62;
+    const [dt, dx] = unmap(e.clientX, e.clientY);
+    drag = {
+      x: e.clientX,
+      y: e.clientY,
+      moved: false,
+      rim,
+      wt: st.t + dt,
+      wx: st.x + dx,
+      lt: performance.now(),
+    };
+    cv.setPointerCapture(e.pointerId);
+  }
+  function onMove(e) {
+    if (!drag) {
+      const h = labelHit(e);
+      const over = h || hitAt(e) !== null;
+      cv.style.cursor = over ? "pointer" : "";
+      if (h !== hoverDir) {
+        hoverDir = h;
+        kick();
+      }
+      return;
+    }
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 6) drag.moved = true;
+    if (!drag.moved) return;
+    cv.style.cursor = "grabbing";
+    if (drag.rim) {
+      if (!drag.dir) {
+        let best = null;
+        let bv = 0;
+        for (const d in NRM) {
+          if (face[d] == null) continue;
+          const v = -(dx * NRM[d][0] + dy * NRM[d][1]);
+          if (v > bv) {
+            bv = v;
+            best = d;
+          }
+        }
+        if (!best) return;
+        drag.dir = best;
+        drag.base = { ...goal };
+      }
+      const n = NRM[drag.dir];
+      const pr = Math.max(0, -(dx * n[0] + dy * n[1]));
+      const now = performance.now();
+      drag.v = (pr - (drag.pr || 0)) / Math.max(1, now - drag.lt);
+      drag.pr = pr;
+      drag.lt = now;
+      drag.q = Math.min(0.9, pr / (k * H2 * 1.1));
+      const [vt, vx] = wdir(drag.dir);
+      const L = reach(drag.q) * drag.base.s;
+      st.t = drag.base.t + vt * L;
+      st.x = drag.base.x + vx * L;
+      kick();
+      return;
+    }
+    const [dt2, dx2] = unmap(e.clientX, e.clientY);
+    goal.t = st.t = drag.wt - dt2;
+    goal.x = st.x = drag.wx - dx2;
+    kick();
+  }
+  function onUp(e) {
+    if (!drag) return;
+    if (!drag.moved) {
+      const edge = labelHit(e);
+      const best = hitAt(e);
+      if (edge) warpStart(edge);
+      else if (best === "new") o.onWrite();
+      else if (best !== null) {
+        if (best === cur) openPost();
+        else go(best);
+      }
+    } else if (drag.dir) {
+      if (drag.q > 0.35 || (drag.v || 0) > 0.5) warpStart(drag.dir, drag.q);
+      else {
+        springing = true;
+        kick();
+      }
+    } else {
+      // let go: spring back to the selected post (or Main's centre)
+      goal.t = cur < 0 ? 0 : posts[cur].t;
+      goal.x = cur < 0 ? 0 : posts[cur].x;
+      springing = true;
+      kick();
+    }
+    cv.style.cursor = "";
+    drag = null;
+  }
+  function onKey(e) {
+    const el = e.target;
+    if (e.metaKey || e.ctrlKey || e.altKey || dive) return;
+    if (
+      el instanceof HTMLElement &&
+      (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(el.tagName))
+    )
+      return;
+    const homeDir = ["U", "L", "R", "D"].find((q) => face[q] === HOME);
+    const keys = e.shiftKey
+      ? { ArrowLeft: () => warpStart("D"), ArrowRight: () => warpStart("R") }
+      : {
+          ArrowUp: () => go(cur + 1),
+          ArrowDown: () => go(cur - 1),
+          ArrowLeft: () => warpStart("L"),
+          ArrowRight: () => warpStart("U"),
+          Escape: () => homeDir && warpStart(homeDir),
+          Enter: () => openPost(),
+          n: () => owner && o.onWrite(),
+        };
+    const fn = keys[e.key];
+    if (fn) {
+      e.preventDefault();
+      fn();
+    }
+  }
+
+  cv.addEventListener("pointerdown", onDown);
+  cv.addEventListener("pointermove", onMove);
+  cv.addEventListener("pointerup", onUp);
+  cv.addEventListener("pointercancel", onUp);
+  addEventListener("keydown", onKey);
+  const ro = new ResizeObserver(resize);
+  ro.observe(cv);
+
+  // start: on Main, or (coming back from a post) inside that post's universe, climbing out of it
+  const start = o.select ? ALL.findIndex((list) => list.some((p) => p.slug === o.select)) : -1;
+  if (start > 0) {
+    face = layout(start);
+    enter(
+      start,
+      ALL[start].findIndex((p) => p.slug === o.select),
+    );
+    dive = { x: 0, y: 0, born: reduce ? clock - 1 : clock, dir: -1, follow: true };
+  } else enter(HOME);
+  live();
+  resize();
+  if (dive && dive.follow) {
+    const [a, b] = px(...map(posts[cur].t, posts[cur].x));
+    dive.x = a;
+    dive.y = b;
+  }
+  document.fonts?.ready.then(() => {
+    if (!alive) return;
+    buildHome();
+    buildSmall();
+    kick();
+  });
+  kick();
+
+  return {
+    setLang(l) {
+      S = o.strings(l);
+      buildHome();
+      buildSmall();
+      live();
+      kick();
+    },
+    setOwner(b) {
+      if (owner === b) return;
+      owner = b;
+      buildHome();
+      kick();
+    },
+    destroy() {
+      alive = false;
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      cv.removeEventListener("pointerdown", onDown);
+      cv.removeEventListener("pointermove", onMove);
+      cv.removeEventListener("pointerup", onUp);
+      cv.removeEventListener("pointercancel", onUp);
+      removeEventListener("keydown", onKey);
+    },
+  };
+}

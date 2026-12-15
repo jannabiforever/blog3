@@ -1,12 +1,15 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { resolve } from "$app/paths";
   import { site } from "$lib/config";
-  import Eyebrow from "$lib/components/Eyebrow.svelte";
-  import PostRow from "$lib/components/PostRow.svelte";
+  import Corner from "$lib/components/Corner.svelte";
+  import Penrose from "$lib/components/Penrose.svelte";
+  import { t } from "$lib/i18n.svelte";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
 
-  const rest = $derived(data.posts);
+  const select = $derived(page.url.searchParams.get("p"));
 </script>
 
 <svelte:head>
@@ -14,28 +17,24 @@
   <meta name="description" content={site.description} />
 </svelte:head>
 
-<main class="wrap max-w-280">
-  <section class="animate-fade-up pt-16 pb-11 text-center max-[720px]:pt-11 max-[720px]:pb-8">
-    <Eyebrow tone="meta" tracking="0.18em" mb={30}>
-      {site.tagline} &nbsp;·&nbsp; {data.posts.length} essays
-    </Eyebrow>
-    <h1
-      class="mx-auto max-w-180 font-serif text-[38px] leading-[1.18] font-medium tracking-[-0.02em] text-balance max-[720px]:text-[30px]"
-    >
-      {site.heroTitle}
-    </h1>
-    <div class="mx-auto mt-8.5 h-px w-13.5 bg-rule"></div>
-    <p
-      class="mx-auto mt-7.5 max-w-130 font-serif text-[17px] leading-[1.55] text-secondary-2 italic"
-    >
-      {site.heroSub}
-    </p>
-  </section>
+<h1 class="sr-only">{site.title}</h1>
 
-  <section class="pt-10 pb-25">
-    <Eyebrow tone="section" tracking="0.16em" mb={6}>Latest</Eyebrow>
-    {#each rest as post (post.slug)}
-      <PostRow {post} />
-    {/each}
-  </section>
+<main
+  class="fixed inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(26,19,32,.55)_0%,rgba(5,4,7,0)_55%)]"
+>
+  <Penrose posts={data.posts} {select} />
 </main>
+
+<Corner />
+
+<!-- The same posts as plain links, for screen readers, search engines and no-JS readers. -->
+<nav aria-label={t("allPosts")} class="sr-only">
+  <ul>
+    {#each data.posts as post (post.slug)}
+      <li>
+        <a href={resolve("/posts/[slug]", { slug: post.slug })}>{post.title}</a>
+        <span>{post.category} · {post.date}</span>
+      </li>
+    {/each}
+  </ul>
+</nav>

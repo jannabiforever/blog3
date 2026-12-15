@@ -14,7 +14,7 @@ export class PublishError extends Error {
 
 export const MAX_POST_BYTES = 1024 * 1024;
 
-const RESERVED = new Set(["new", "login", "preview"]);
+const RESERVED = new Set(["new", "login", "preview", "images"]);
 
 export function checkSlug(slug: string) {
   if (!isValidSlug(slug) || RESERVED.has(slug)) {

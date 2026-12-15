@@ -17,6 +17,7 @@ export const site = {
   ],
   social: {
     github: "https://github.com/jannabiforever",
+    instagram: "https://www.instagram.com/4ortis_mane/",
     rss: "/rss.xml",
     email: "mailto:jungini1226@gmail.com",
   },

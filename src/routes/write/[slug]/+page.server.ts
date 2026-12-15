@@ -41,8 +41,15 @@ export const actions: Actions = {
     const fields = fieldsFromForm(await request.formData());
     const isNew = params.slug === NEW;
     if (!isNew) fields.slug = params.slug; // the slug is fixed once published
+    // a title alone is enough to make a URL from; a Korean title slugifies to nothing
+    if (isNew && !fields.slug)
+      fields.slug = `${fields.date}-${Math.random().toString(36).slice(2, 6)}`;
+    // the excerpt is always the title (the editor has no separate summary)
+    fields.excerpt = fields.title;
 
-    const missing = (["title", "date", "category", "excerpt"] as const).filter((k) => !fields[k]);
+    const missing = (["title", "date", "category", "body"] as const).filter(
+      (k) => !fields[k].trim(),
+    );
     if (missing.length > 0) {
       return fail(422, { error: `Fill in: ${missing.join(", ")}`, fields });
     }

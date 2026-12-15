@@ -1,54 +1,53 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import Eyebrow from "$lib/components/Eyebrow.svelte";
-  import Byline from "$lib/components/Byline.svelte";
   import Figure from "$lib/components/Figure.svelte";
-  import Prose from "$lib/components/Prose.svelte";
+  import MiniDiagram from "$lib/components/MiniDiagram.svelte";
   import PostNav from "$lib/components/PostNav.svelte";
+  import Prose from "$lib/components/Prose.svelte";
   import Reactions from "$lib/components/Reactions.svelte";
+  import ReadBackdrop from "$lib/components/ReadBackdrop.svelte";
+  import { i18n } from "$lib/i18n.svelte";
+  import { UNIVERSES } from "$lib/universes";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
 
   const Content = $derived(data.content);
   const meta = $derived(data.meta);
+  const index = $derived(UNIVERSES.findIndex((u) => u.key === data.universe));
+  const universeName = $derived(UNIVERSES[index][i18n.lang]);
+
+  function onKey(e: KeyboardEvent) {
+    const el = e.target as HTMLElement | null;
+    if (e.key !== "Escape" || el?.closest("input, textarea")) return;
+    e.preventDefault();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve
+    goto(`${resolve("/")}?p=${encodeURIComponent(meta.slug)}`);
+  }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <svelte:head>
   <title>{meta.title} · yujungin.com</title>
   <meta name="description" content={meta.excerpt} />
 </svelte:head>
 
-<main class="wrap max-w-170">
-  <div class="pt-9">
-    <a href={resolve("/")} class="font-mono text-[11px] uppercase tracking-[0.06em] text-accent">
-      &larr; Writing
-    </a>
-  </div>
+<ReadBackdrop />
+<MiniDiagram siblings={data.siblings} slug={meta.slug} universe={index + 1} />
 
+<main class="relative mx-auto max-w-170 px-7 pt-[22vh] pb-[12vh]">
   {#key meta.slug}
-    <article class="animate-fade-up pt-10 pb-15">
-      <header class="mb-8.5 border-b border-hair pb-7.5 text-center">
-        <Eyebrow tone="accent" tracking="0.12em" mb={20}>{meta.category}</Eyebrow>
-        <h1
-          class="mx-auto font-serif text-[30px] leading-[1.2] font-medium tracking-[-0.02em] text-balance max-[720px]:text-[26px]"
-        >
-          {meta.title}
-        </h1>
-        <p
-          class="mx-auto mt-5.5 mb-7.5 max-w-130 font-serif text-[17px] leading-[1.55] text-secondary-2 italic"
-        >
-          {meta.excerpt}
-        </p>
-        <Byline
-          name="Yu Jungin"
-          initials="JI"
-          date={meta.date}
-          readTime={meta.readTime}
-          suffix="read"
-          align="center"
-        />
-      </header>
+    <article class="animate-surface">
+      <h1
+        class="mb-3.5 text-[clamp(28px,4.2vw,40px)] leading-[1.25] font-[650] tracking-[-0.015em] text-balance text-ink"
+      >
+        {meta.title}
+      </h1>
+      <p class="mb-14 text-[14px] tracking-[0.02em] text-muted">
+        {universeName} · {meta.date.replaceAll("-", ".")} · {meta.readTime}
+      </p>
 
       {#if meta.coverImage}
         <Figure

@@ -1,28 +1,28 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import type { PostMeta } from "$lib/types";
+  import { t } from "$lib/i18n.svelte";
 
-  let { prev, next }: { prev: PostMeta | null; next: PostMeta | null } = $props();
+  type Link = { slug: string; title: string } | null;
+  let { prev, next }: { prev: Link; next: Link } = $props();
 
-  const dir = "mb-2 font-mono text-[11px] uppercase tracking-[0.06em] text-faint-2";
-  const title = "font-serif text-[18px] font-medium leading-[1.3] text-ink group-hover:text-accent";
+  const item =
+    "block py-2.5 text-[15px] leading-[1.45] text-ink transition-colors hover:text-accent-soft";
+  const small = "mb-1 block text-[12px] tracking-[0.06em] text-muted-3";
 </script>
 
-<nav class="grid grid-cols-2 gap-4 border-t border-hair pt-8 pb-20">
-  {#if prev}
-    <a href={resolve("/posts/[slug]", { slug: prev.slug })} class="group text-inherit">
-      <div class={dir}>&larr; Previous</div>
-      <div class={title}>{prev.title}</div>
-    </a>
-  {:else}
-    <span></span>
-  {/if}
-  {#if next}
-    <a href={resolve("/posts/[slug]", { slug: next.slug })} class="group text-right text-inherit">
-      <div class={dir}>Next &rarr;</div>
-      <div class={title}>{next.title}</div>
-    </a>
-  {:else}
-    <span></span>
-  {/if}
+<nav class="mt-24 grid grid-cols-2 gap-4 border-t border-hair pt-7">
+  <div>
+    {#if prev}
+      <a href={resolve("/posts/[slug]", { slug: prev.slug })} class={item}>
+        <small class={small}>← {t("prev")}</small>{prev.title}
+      </a>
+    {/if}
+  </div>
+  <div class="text-right">
+    {#if next}
+      <a href={resolve("/posts/[slug]", { slug: next.slug })} class={item}>
+        <small class={small}>{t("next")} →</small>{next.title}
+      </a>
+    {/if}
+  </div>
 </nav>
