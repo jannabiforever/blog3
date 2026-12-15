@@ -13,6 +13,9 @@ export interface EditorFields {
   featured: boolean;
   draft: boolean;
   body: string;
+  /** The English version; both empty means there is none. */
+  titleEn: string;
+  bodyEn: string;
 }
 
 export const emptyFields = (today: string): EditorFields => ({
@@ -27,6 +30,8 @@ export const emptyFields = (today: string): EditorFields => ({
   featured: false,
   draft: false,
   body: "",
+  titleEn: "",
+  bodyEn: "",
 });
 
 const str = (value: unknown) => (typeof value === "string" ? value : "");
@@ -45,6 +50,8 @@ export function fieldsFromForm(form: FormData): EditorFields {
     featured: form.get("featured") === "on",
     draft: form.get("draft") === "on",
     body: str(form.get("body")).replace(/\r\n/g, "\n"),
+    titleEn: get("titleEn"),
+    bodyEn: str(form.get("bodyEn")).replace(/\r\n/g, "\n"),
   };
 }
 
@@ -66,8 +73,19 @@ export function fieldsToMarkdown(f: EditorFields): string {
   return matter.stringify(body, data);
 }
 
-export function markdownToFields(slug: string, raw: string): EditorFields {
+export const hasTranslation = (f: EditorFields) => Boolean(f.titleEn || f.bodyEn.trim());
+
+export function translationToMarkdown(f: EditorFields): string {
+  return matter.stringify(`\n${f.bodyEn.trim()}\n`, { title: f.titleEn });
+}
+
+export function markdownToFields(
+  slug: string,
+  raw: string,
+  rawEn: string | null = null,
+): EditorFields {
   const { data, content } = matter(raw, {});
+  const en = rawEn === null ? null : matter(rawEn, {});
   const date = data.date instanceof Date ? data.date.toISOString().slice(0, 10) : str(data.date);
   return {
     slug,
@@ -81,5 +99,7 @@ export function markdownToFields(slug: string, raw: string): EditorFields {
     featured: data.featured === true,
     draft: data.draft === true,
     body: content.trim(),
+    titleEn: str(en?.data.title),
+    bodyEn: en ? en.content.trim() : "",
   };
 }

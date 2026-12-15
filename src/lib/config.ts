@@ -14,7 +14,6 @@ export const site = {
   nav: [
     { label: "Writing", href: "/" },
     { label: "Archive", href: "/archive" },
-    { label: "About", href: "/about" },
   ],
   social: {
     github: "https://github.com/jannabiforever",

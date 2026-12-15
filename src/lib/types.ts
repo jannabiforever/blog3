@@ -5,6 +5,8 @@ export interface PostMeta extends Frontmatter {
   slug: string;
   readTime: string;
   source: "file" | "runtime";
+  /** The English version, when there is one. */
+  en?: { title: string; readTime: string };
 }
 
 export interface PostModule {

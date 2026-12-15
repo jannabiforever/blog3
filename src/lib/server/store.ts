@@ -55,16 +55,34 @@ function fileStore(dir = ".runtime-posts"): PostStore {
 
 const store = (): PostStore => (dev ? fileStore() : blobStore());
 
-export async function listRuntimePosts(): Promise<StoredPost[]> {
+// A post's English version is stored beside it as "<slug>.en". Slugs never contain a dot,
+// so the two can't collide.
+const EN = ".en";
+const enKey = (slug: string) => `${slug}${EN}`;
+
+async function listWhere(keep: (key: string) => boolean): Promise<StoredPost[]> {
   const s = store();
-  const slugs = await s.list();
-  const posts = await Promise.all(slugs.map(async (slug) => ({ slug, raw: await s.get(slug) })));
-  return posts.filter((p): p is StoredPost => p.raw !== null);
+  const keys = (await s.list()).filter(keep);
+  const docs = await Promise.all(keys.map(async (key) => ({ slug: key, raw: await s.get(key) })));
+  return docs.filter((p): p is StoredPost => p.raw !== null);
 }
+
+export const listRuntimePosts = () => listWhere((key) => !key.endsWith(EN));
+
+/** English versions, keyed by the slug of the post they translate. */
+export const listRuntimeTranslations = async () =>
+  (await listWhere((key) => key.endsWith(EN))).map(({ slug, raw }) => ({
+    slug: slug.slice(0, -EN.length),
+    raw,
+  }));
 
 export const getRuntimePost = (slug: string) => store().get(slug);
 export const putRuntimePost = (slug: string, raw: string) => store().set(slug, raw);
 export const deleteRuntimePost = (slug: string) => store().delete(slug);
+
+export const getRuntimeTranslation = (slug: string) => store().get(enKey(slug));
+export const putRuntimeTranslation = (slug: string, raw: string) => store().set(enKey(slug), raw);
+export const deleteRuntimeTranslation = (slug: string) => store().delete(enKey(slug));
 
 const reactionBlobs = () => getStore({ name: "reactions", consistency: "strong" });
 const reactionFiles = () => fileStore(".runtime-posts/.reactions");
