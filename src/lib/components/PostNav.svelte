@@ -1,8 +1,8 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { t } from "$lib/i18n.svelte";
+  import { i18n, t } from "$lib/i18n.svelte";
 
-  type Link = { slug: string; title: string } | null;
+  type Link = { slug: string; title: string; titleEn?: string } | null;
   let { prev, next }: { prev: Link; next: Link } = $props();
 
   const item =
@@ -14,14 +14,16 @@
   <div>
     {#if prev}
       <a href={resolve("/posts/[slug]", { slug: prev.slug })} class={item}>
-        <small class={small}>← {t("prev")}</small>{prev.title}
+        <small class={small}>← {t("prev")}</small>{(i18n.lang === "en" && prev.titleEn) ||
+          prev.title}
       </a>
     {/if}
   </div>
   <div class="text-right">
     {#if next}
       <a href={resolve("/posts/[slug]", { slug: next.slug })} class={item}>
-        <small class={small}>{t("next")} →</small>{next.title}
+        <small class={small}>{t("next")} →</small>{(i18n.lang === "en" && next.titleEn) ||
+          next.title}
       </a>
     {/if}
   </div>

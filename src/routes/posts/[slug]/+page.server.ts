@@ -11,7 +11,11 @@ export const load: PageServerLoad = async ({ params, setHeaders }) => {
   const meta = all.find((p) => p.slug === params.slug);
   if (!meta) error(404, `Post “${params.slug}” not found`);
 
-  const html = meta.source === "runtime" ? await getRuntimePostHtml(meta.slug) : null;
+  const runtime = meta.source === "runtime";
+  const [html, htmlEn] = await Promise.all([
+    runtime ? getRuntimePostHtml(meta.slug) : null,
+    runtime && meta.en ? getRuntimePostHtml(meta.slug, "en") : null,
+  ]);
   if (meta.source === "runtime" && html === null) error(404, `Post “${params.slug}” not found`);
 
   // Prev/next and the mini diagram stay inside this post's universe, oldest first.
@@ -19,13 +23,14 @@ export const load: PageServerLoad = async ({ params, setHeaders }) => {
   const siblings = all
     .filter((p) => universeOf(p.category).key === universe.key)
     .reverse()
-    .map((p) => ({ slug: p.slug, title: p.title, date: p.date }));
+    .map((p) => ({ slug: p.slug, title: p.title, titleEn: p.en?.title, date: p.date }));
   const index = siblings.findIndex((p) => p.slug === meta.slug);
 
   setHeaders(postsCacheHeaders);
   return {
     meta,
     html,
+    htmlEn,
     universe: universe.key,
     siblings,
     prev: siblings[index - 1] ?? null,

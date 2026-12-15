@@ -28,7 +28,7 @@ const FONT = '"Pretendard", system-ui, sans-serif';
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
  * @param {string} o.title the site name, written on Main
- * @param {{ slug: string, title: string, date: string, universe: number }[]} o.posts universe is 1..4
+ * @param {{ slug: string, title: string, titleEn?: string, date: string, universe: number }[]} o.posts universe is 1..4
  * @param {(lang: "ko" | "en") => { names: string[], copyright: string, newPost: string, signIn: string, label: string }} o.strings
  * @param {"ko" | "en"} o.lang
  * @param {null | "guest" | "user" | "owner"} o.me who is looking (null until known)
@@ -49,6 +49,9 @@ export function createPenrose(o) {
   // the one line under the copyright: write for the owner, sign in for a guest
   const action = () => (me === "owner" ? S.newPost : me === "guest" ? S.signIn : null);
   let S = o.strings(o.lang);
+  let lang = o.lang;
+  // a post's title in the reader's language, Korean when it has no English version
+  const titleOf = (p) => (lang === "en" && p.titleEn) || p.title;
 
   // events per universe, oldest first
   const ALL = [[]];
@@ -518,7 +521,7 @@ export function createPenrose(o) {
     ctx.font = tf;
     const maxW = Math.min(W - 16, Math.max(170, W * 0.5));
     const lines = [];
-    for (const word of p.title.split(" ")) {
+    for (const word of titleOf(p).split(" ")) {
       const last = lines.length - 1;
       const joined = last < 0 ? word : `${lines[last]} ${word}`;
       if (last >= 0 && ctx.measureText(joined).width <= maxW) lines[last] = joined;
@@ -756,7 +759,7 @@ export function createPenrose(o) {
   function live() {
     const p = posts[cur];
     o.onLive(
-      p ? `${catName(uni)} ${S.label}. ${p.title}, ${p.date}` : `${o.title}. ${S.copyright}`,
+      p ? `${catName(uni)} ${S.label}. ${titleOf(p)}, ${p.date}` : `${o.title}. ${S.copyright}`,
     );
   }
 
@@ -1171,6 +1174,7 @@ export function createPenrose(o) {
 
   return {
     setLang(l) {
+      lang = l;
       S = o.strings(l);
       buildHome();
       buildSmall();

@@ -1,7 +1,19 @@
 import { purgePostsCache } from "./cache";
-import { isValidSlug, parsePostSource, type ParsedPost } from "./post-source";
+import {
+  isValidSlug,
+  parsePostSource,
+  parseTranslationSource,
+  type ParsedPost,
+} from "./post-source";
 import { fileSlugs } from "./posts";
-import { deleteReactions, deleteRuntimePost, getRuntimePost, putRuntimePost } from "./store";
+import {
+  deleteReactions,
+  deleteRuntimePost,
+  deleteRuntimeTranslation,
+  getRuntimePost,
+  putRuntimePost,
+  putRuntimeTranslation,
+} from "./store";
 
 export class PublishError extends Error {
   constructor(
@@ -49,10 +61,26 @@ export async function publishPost(slug: string, raw: string): Promise<PublishRes
   return { parsed, created, cachePurged: await purgePostsCache() };
 }
 
+/** Saves a post's English version, or removes it when raw is null. Doesn't purge the cache. */
+export async function setTranslation(slug: string, raw: string | null): Promise<void> {
+  checkSlug(slug);
+  if (raw === null) return deleteRuntimeTranslation(slug);
+  if (new TextEncoder().encode(raw).byteLength > MAX_POST_BYTES) {
+    throw new PublishError(413, "English version is over 1 MB");
+  }
+  try {
+    parseTranslationSource(`English version of "${slug}"`, raw);
+  } catch (e) {
+    throw new PublishError(422, e instanceof Error ? e.message : String(e));
+  }
+  await putRuntimeTranslation(slug, raw);
+}
+
 export async function unpublishPost(slug: string): Promise<{ cachePurged: boolean }> {
   checkSlug(slug);
   if ((await getRuntimePost(slug)) === null) throw new PublishError(404, "No such runtime post");
   await deleteRuntimePost(slug);
+  await deleteRuntimeTranslation(slug);
   await deleteReactions(slug);
   return { cachePurged: await purgePostsCache() };
 }
