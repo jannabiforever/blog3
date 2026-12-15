@@ -5,8 +5,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import matter from "gray-matter";
 import { PROMPT_VERSION, SYSTEM, userPrompt } from "./translate-prompt";
 
+// publishedAt is bookkeeping added on publish, not part of what gets translated
 export const sourceHash = (raw: string) =>
-  createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  createHash("sha256")
+    .update(raw.replace(/^publishedAt:.*\r?\n/m, ""))
+    .digest("hex")
+    .slice(0, 16);
 
 /** Whether the stored English version should be (re)made for this Korean source. */
 export function needsTranslation(

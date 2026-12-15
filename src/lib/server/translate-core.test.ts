@@ -5,6 +5,16 @@ import { needsTranslation, sourceHash } from "./translate-core";
 const post = (body: string, draft = false) =>
   `---\ntitle: 제목\ndate: "2026-12-15"\ncategory: 개발\nexcerpt: 제목\n${draft ? "draft: true\n" : ""}---\n\n${body}\n`;
 
+describe("sourceHash", () => {
+  it("ignores the publishedAt stamp, so stamping a post doesn't redo its translation", () => {
+    const raw = post("본문");
+    const stamped = raw.replace("---\n\n", 'publishedAt: "2026-12-15T16:00:00.000Z"\n---\n\n');
+    expect(stamped).not.toBe(raw);
+    expect(sourceHash(stamped)).toBe(sourceHash(raw));
+    expect(sourceHash(post("다른 본문"))).not.toBe(sourceHash(raw));
+  });
+});
+
 describe("needsTranslation", () => {
   const raw = post("본문");
 

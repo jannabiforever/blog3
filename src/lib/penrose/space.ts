@@ -1,5 +1,7 @@
 // Where posts sit in spacetime, shared by the home diagram and the mini diagram on a post page.
-// t is the post's date (in months), x a fixed scatter so neighbours don't stack on one line.
+// Only the order of posts counts: the n-th post of a universe sits at t = n, however long the
+// gap before it was, so posts written the same day never pile up. x walks a golden-ratio
+// sequence, which keeps neighbours in t apart in x as well.
 
 export interface Event {
   t: number;
@@ -15,19 +17,16 @@ export interface Frame {
   s: number;
 }
 
-const T0 = Date.UTC(2026, 0, 1);
-const XS = [-0.9, 0.6, -0.3, 1.1, -1.2, 0.25, 0.85, -0.6];
+const PHI = (Math.sqrt(5) - 1) / 2;
+const HALF_WIDTH = 1.9;
 export const H2 = Math.PI / 2;
 
-/** Positions for one universe's posts, given oldest first. */
-export function place(dates: readonly string[], universeIndex: number): Event[] {
-  return dates.map((d, n) => {
-    const [y, m, day] = d.split("-").map(Number);
-    return {
-      t: (Date.UTC(y, m - 1, day) - T0) / 864e5 / 30,
-      x: XS[(n * 3 + universeIndex) % XS.length] * 1.6,
-    };
-  });
+/** Positions for one universe's posts, oldest first. Adding a newer post moves none of them. */
+export function place(count: number, universeIndex: number): Event[] {
+  return Array.from({ length: count }, (_, n) => ({
+    t: n,
+    x: (((n * PHI + universeIndex / 4) % 1) * 2 - 1) * HALF_WIDTH,
+  }));
 }
 
 /** Penrose coordinates (X, T), each in [-pi/2, pi/2], of an event seen from frame F. */

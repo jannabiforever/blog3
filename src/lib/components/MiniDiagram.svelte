@@ -8,7 +8,7 @@
     siblings,
     slug,
     universe,
-  }: { siblings: { slug: string; date: string }[]; slug: string; universe: number } = $props();
+  }: { siblings: { slug: string }[]; slug: string; universe: number } = $props();
 
   let canvas: HTMLCanvasElement;
   const SIZE = 76;
@@ -32,10 +32,7 @@
     g.closePath();
     g.stroke();
 
-    const events = place(
-      siblings.map((p) => p.date),
-      universe,
-    );
+    const events = place(siblings.length, universe);
     const i = siblings.findIndex((p) => p.slug === slug);
     if (i < 0) return;
     const F = { t: events[i].t, x: events[i].x, ...autoFrame(events, i) };

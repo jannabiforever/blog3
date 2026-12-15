@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidSlug, parsePostSource } from "./post-source";
+import { isValidSlug, parsePostSource, stampPublishedAt } from "./post-source";
 
 const post = (frontmatter: string, body = "Hello world.") =>
   `---\n${frontmatter}\n---\n\n${body}\n`;
@@ -41,5 +41,18 @@ describe("parsePostSource", () => {
 
   it("rejects malformed YAML", () => {
     expect(() => parsePostSource("test", post("title: [unclosed"))).toThrow(/Unreadable/);
+  });
+});
+
+describe("stampPublishedAt", () => {
+  it("adds the timestamp to the frontmatter and leaves the rest as written", () => {
+    const raw = `---\n${valid}\n---\n\nBody with --- in it.\n`;
+    const stamped = stampPublishedAt(raw, "2026-12-15T16:00:00.000Z");
+    expect(stamped).toBe(
+      `---\n${valid}\npublishedAt: "2026-12-15T16:00:00.000Z"\n---\n\nBody with --- in it.\n`,
+    );
+    expect(parsePostSource("test", stamped).frontmatter.publishedAt).toBe(
+      "2026-12-15T16:00:00.000Z",
+    );
   });
 });

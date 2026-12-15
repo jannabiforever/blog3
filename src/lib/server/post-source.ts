@@ -21,6 +21,13 @@ export function decodeFrontmatterAt(where: string, data: unknown): Frontmatter {
   }
 }
 
+/** Adds `publishedAt` as the last line of the frontmatter block, leaving the rest untouched. */
+export const stampPublishedAt = (raw: string, at: string) =>
+  raw.replace(
+    /^(---\r?\n[\s\S]*?\r?\n)(---)/,
+    (_, head: string, end: string) => `${head}publishedAt: "${at}"\n${end}`,
+  );
+
 export interface ParsedPost {
   frontmatter: Frontmatter;
   body: string;
