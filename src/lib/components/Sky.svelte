@@ -27,7 +27,7 @@
     let raf = 0;
 
     function resize() {
-      const d = devicePixelRatio || 1;
+      const d = Math.min(2, devicePixelRatio || 1);
       w = innerWidth;
       h = innerHeight;
       canvas.width = w * d;
