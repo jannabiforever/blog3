@@ -19,7 +19,7 @@
   }: {
     posts: Post[];
     /** KaTeX HTML from the server: the board behind the branches and each vertex's term */
-    math: { board: string[]; terms: Record<string, string> };
+    math: { board: string[]; terms: Record<string, string>; particles: Record<string, string> };
     select?: string | null;
     onOpen: (slug: string) => void;
   } = $props();
@@ -99,7 +99,7 @@
   <canvas bind:this={canvas} class="relative block"></canvas>
   <div
     bind:this={pop}
-    class="pointer-events-none absolute top-0 left-0 hidden w-max max-w-[300px] rounded-[10px] border border-[rgba(48,46,52,.45)] bg-[rgba(247,244,236,.97)] px-[14px] py-[11px] text-[12.5px] leading-[1.45] text-[rgba(48,46,52,.85)] shadow-[0_1px_6px_rgba(40,30,20,.08)] transition-opacity duration-150"
+    class="pointer-events-none absolute top-0 left-0 hidden w-max max-w-[min(390px,calc(100vw-16px))] rounded-[10px] border border-[rgba(48,46,52,.45)] bg-[rgba(247,244,236,.97)] px-[14px] py-[11px] text-[12.5px] leading-[1.45] text-[rgba(48,46,52,.85)] shadow-[0_1px_6px_rgba(40,30,20,.08)] transition-opacity duration-150"
   ></div>
 </div>
 <!-- the universes: picking another sends a gluon from the selected post over to its strand -->

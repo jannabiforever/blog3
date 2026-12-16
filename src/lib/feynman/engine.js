@@ -5,8 +5,9 @@
 // a time, as a single particle line (a strand) running forward in time; its posts are vertices
 // that each send a photon out to where the title is written (see layout.ts). Picking another
 // universe pops a boson out of the strand at the selected post; the view zooms in on it, it
-// reaches far out with the camera riding its head, branching on the way, and attaches to the
-// other universe's strand, whose posts are then written out from where it landed.
+// reaches far out with the camera riding its head, branching on the way by Standard Model
+// vertices, and attaches to the other universe's strand, whose posts are then written out from
+// where it landed.
 //
 // Landscape screens run time left to right, portrait ones bottom to top. Nothing moves once the
 // drawing is done, so the loop stops and only input repaints.
@@ -40,7 +41,7 @@ const mix = (a, b, f) => a + (b - a) * f;
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
  * @param {HTMLElement} o.board a layer under the canvas for the typeset equations
  * @param {HTMLElement} o.pop the box a clicked vertex's term is shown in
- * @param {{ board: string[], terms: Record<string, string> }} o.math KaTeX HTML
+ * @param {{ board: string[], terms: Record<string, string>, particles: Record<string, string> }} o.math KaTeX HTML
  * @param {{ slug: string, title: string, titleEn?: string, date: string, lines: number[] }[]} o.posts oldest first; lines are 0..3
  * @param {(lang: "ko" | "en") => string[]} o.names the universes' names
  * @param {"ko" | "en"} o.lang
@@ -281,14 +282,14 @@ export function createFeynman(o) {
   };
 
   /** a photon: a sine wave from a to b with whole half-waves, so it starts and ends on its points */
-  function wave(a, b) {
+  function wave(a, b, every = 7.5, high = 3.6) {
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const L = Math.hypot(dx, dy) || 1;
     const nx = -dy / L;
     const ny = dx / L;
-    const half = Math.max(2, Math.round(L / 7.5));
-    const amp = Math.min(3.6, L / 10);
+    const half = Math.max(2, Math.round(L / every));
+    const amp = Math.min(high, L / 10);
     const n = Math.ceil(L / 1.4);
     return Array.from({ length: n + 1 }, (_, i) => {
       const u = i / n;
@@ -343,11 +344,13 @@ export function createFeynman(o) {
     const a = -0.3;
     const b = n + 1.3;
     const lineFrom = (s) => (S.lineAt === null ? -1e6 : when(s, S.lineAt));
-    // the strand itself, from s0 out to both ends
-    if (S.s0 > a)
-      S.strokes.push(stroke(segment(P(S.s0), P(a)), 11 + S.line * 7, lineFrom(S.s0), lineFrom(a)));
-    if (S.s0 < b)
-      S.strokes.push(stroke(segment(P(S.s0), P(b)), 19 + S.line * 7, lineFrom(S.s0), lineFrom(b)));
+    // The strand itself, from s0 out to both ends. It has no ends to see: it runs on past the
+    // posts, off both edges of the screen.
+    const past = Math.max(W, H) / S.step;
+    S.strokes.push(
+      stroke(segment(P(S.s0), P(a - past)), 11 + S.line * 7, lineFrom(S.s0), lineFrom(a) + 0.2),
+      stroke(segment(P(S.s0), P(b + past)), 19 + S.line * 7, lineFrom(S.s0), lineFrom(b) + 0.2),
+    );
     // an arrow halfway between neighbouring vertices
     for (let i = 0; i <= n; i++) {
       const m = i + 0.5;
@@ -446,25 +449,6 @@ export function createFeynman(o) {
       ink.fillText(posts[it.post].date, b.dx, b.dy + b.rows.length * 17);
       ink.restore();
     }
-  }
-
-  /** the strand's own name at its start */
-  function drawNames(S, T) {
-    const z = cam.z;
-    ink.save();
-    ink.textBaseline = "middle";
-    const f = clamp((T - (S.lineAt ?? -1e6)) / 0.35, 0, 1);
-    if (f > 0) {
-      const [sx, sy] = toScreen(S.origin[0] - 0.3 * S.step, S.origin[1]);
-      ink.setTransform(z * d, 0, 0, z * d, sx * d, sy * d);
-      ink.font = `600 14px ${FONT}`;
-      const w = ink.measureText(names[S.line]).width;
-      ink.globalAlpha = f;
-      ink.fillStyle = "rgba(40,38,44,.82)";
-      // on a phone the topic buttons below already name it
-      if (!portrait) ink.fillText(names[S.line], -w - 14, 0);
-    }
-    ink.restore();
   }
 
   function drawStrand(S, T) {
@@ -677,12 +661,15 @@ export function createFeynman(o) {
     if (there) drawStrand(there, T);
     useCamera();
     if (trail && !trip) {
-      drawStroke(trail.stroke, T, 1);
+      drawLine(trail.trunk, T, 1);
       drawTree(trail.tree, 1);
       drawMath(trail.math, 1);
-    } else hideMath(trail?.math);
+    } else {
+      hideMath(trail?.math);
+      hideMath(trail?.tree.tags);
+    }
     if (trip) {
-      drawStroke(trip.glu, T, reach);
+      drawLine(trip.trunk, T, reach);
       drawTree(trip.tree, reach);
       drawMath(trip.math, reach);
     }
@@ -695,7 +682,6 @@ export function createFeynman(o) {
     ink.restore();
     for (const S of [here, there]) {
       if (!S) continue;
-      drawNames(S, T);
       drawLabels(S, T);
     }
     drawBubble();
@@ -742,6 +728,7 @@ export function createFeynman(o) {
     if (reduce) {
       here = B;
       dropMath(trail?.math);
+      dropMath(trail?.tree.tags);
       trail = null;
       settle(true);
       kick();
@@ -756,21 +743,174 @@ export function createFeynman(o) {
       pop: Math.min(0.2, 70 / far),
       cam: { ...cam },
       rest: rest(B),
-      glu: stroke(coil(from, land), 4000 + to * 7 + (it?.post ?? 0), 0, 1, { width: 1.3 }),
-      tree: tree(from, land, 4100 + to * 7 + (it?.post ?? 0)),
+      ...tree(from, land, 4100 + to * 7 + (it?.post ?? 0)),
       math: blackboard(from, land, 4200 + to * 7 + (it?.post ?? 0)),
     };
     slide = null;
     kick();
   }
 
+  // --- the Standard Model, as far as a tree needs it --------------------------------------
+  // A particle is a key: g, a (photon), W+, W-, Z, H, the quarks u c t / d s b, the leptons
+  // e mu tau and their neutrinos; "~" in front marks an antifermion.
+  const UP = ["u", "c", "t"];
+  const DOWN = ["d", "s", "b"];
+  const LEP = ["e", "mu", "tau"];
+  const NU = ["nue", "numu", "nutau"];
+  const bar = (x) => `~${x}`;
+  const kindOf = (p) =>
+    p === "g"
+      ? "gluon"
+      : p === "a"
+        ? "photon"
+        : p === "Z" || p[0] === "W"
+          ? "weak"
+          : p === "H"
+            ? "higgs"
+            : "fermion";
+
   /**
-   * Tree-level side branches along a travelling gluon. Off the gluon itself only gluons branch
-   * (a three-gluon vertex, now and then a four-gluon one); a branch may split once or twice more,
-   * but only the way the Lagrangian allows: a gluon into two gluons or a quark pair, a photon
-   * into a quark pair, a quark into a quark and a gluon or a photon. No branch rejoins another
-   * (no loops), and the stretches near either strand stay bare so the posts there read cleanly.
-   * Each piece is drawn as the gluon's head passes its root. Its vertices can be clicked.
+   * What a line of particle p turns into where it splits: [vertex type, the lines leaving].
+   * Only vertices the Standard Model Lagrangian has at tree level, with charge and flavour kept
+   * (the charged current mostly within a generation, now and then across, as the CKM matrix
+   * allows).
+   */
+  function split(p, R) {
+    const pick = (a) => a[Math.floor(R() * a.length)];
+    const r = R();
+    if (p === "g") {
+      if (r < 0.35) return ["ggg", ["g", "g"]];
+      if (r < 0.5) return ["gggg", ["g", "g", "g"]];
+      const q = pick([...UP, ...DOWN]);
+      return ["qqg", [q, bar(q)]];
+    }
+    if (p === "a") {
+      if (r < 0.25) return ["WWa", ["W+", "W-"]];
+      const f = pick([...LEP, ...UP, ...DOWN]);
+      return ["ffa", [f, bar(f)]];
+    }
+    if (p === "Z") {
+      if (r < 0.15) return ["WWZ", ["W+", "W-"]];
+      if (r < 0.3) return ["ZZH", ["Z", "H"]];
+      const f = pick([...LEP, ...NU, ...UP, ...DOWN]);
+      return ["ffZ", [f, bar(f)]];
+    }
+    if (p === "W-" || p === "W+") {
+      const minus = p === "W-";
+      if (r < 0.13) return ["WWa", [p, "a"]];
+      if (r < 0.26) return ["WWZ", [p, "Z"]];
+      if (r < 0.38) return ["WWH", [p, "H"]];
+      const i = Math.floor(R() * 3);
+      if (r < 0.7) return ["lnW", minus ? [LEP[i], bar(NU[i])] : [bar(LEP[i]), NU[i]]];
+      const j = R() < 0.8 ? i : Math.floor(R() * 3);
+      return ["qqW", minus ? [DOWN[j], bar(UP[i])] : [UP[i], bar(DOWN[j])]];
+    }
+    if (p === "H") {
+      if (r < 0.2) return ["WWH", ["W+", "W-"]];
+      if (r < 0.35) return ["ZZH", ["Z", "Z"]];
+      if (r < 0.45) return ["HHH", ["H", "H"]];
+      const f = pick(["b", "tau", "t", "c", "mu"]);
+      return ["ffH", [f, bar(f)]];
+    }
+    const anti = p[0] === "~";
+    const f = anti ? p.slice(1) : p;
+    const same = (x) => (anti ? bar(x) : x);
+    if (UP.includes(f) || DOWN.includes(f)) {
+      if (r < 0.32) return ["qqg", [p, "g"]];
+      if (r < 0.46) return ["ffa", [p, "a"]];
+      if (r < 0.58) return ["ffZ", [p, "Z"]];
+      if (r < 0.68) return ["ffH", [p, "H"]];
+      // u → d W+, d → u W−, and the mirror for antiquarks
+      const up = UP.includes(f);
+      const i = (up ? UP : DOWN).indexOf(f);
+      return ["qqW", [same((up ? DOWN : UP)[i]), up !== anti ? "W+" : "W-"]];
+    }
+    if (LEP.includes(f)) {
+      if (r < 0.35) return ["ffa", [p, "a"]];
+      if (r < 0.52) return ["ffZ", [p, "Z"]];
+      if (r < 0.62) return ["ffH", [p, "H"]];
+      return ["lnW", [same(NU[LEP.indexOf(f)]), anti ? "W+" : "W-"]];
+    }
+    // a neutrino: only the weak force sees it
+    if (r < 0.45) return ["ffZ", [p, "Z"]];
+    return ["lnW", [same(LEP[NU.indexOf(f)]), anti ? "W-" : "W+"]];
+  }
+
+  /** what can branch off the travelling boson while it carries on: [vertex type, branches] */
+  function offTrunk(p, R) {
+    const r = R();
+    if (p === "g") return r < 0.82 ? ["ggg", ["g"]] : ["gggg", ["g", "g"]];
+    if (p === "Z" || p === "H") return [p === "Z" ? "ZZH" : "HHH", ["H"]];
+    return r < 0.4 ? ["WWa", ["a"]] : r < 0.72 ? ["WWZ", ["Z"]] : ["WWH", ["H"]];
+  }
+
+  /**
+   * The pencil line of particle p from a to b, as parts: [stroke, from, to], where from..to is
+   * the share of the line's own drawing the part is made in. A gluon coils, a photon waves, W
+   * and Z wave wider, the Higgs is dashed, a fermion is a straight line with an arrow (pointing
+   * back for an antifermion).
+   */
+  function lineOf(p, a, b, seed, wide = 1) {
+    const kind = kindOf(p);
+    if (kind === "gluon")
+      return [
+        [stroke(coil(a, b, 2.6 * wide, 6.5 * wide), seed, 0, 1, { width: 1.05 * wide }), 0, 1],
+      ];
+    if (kind === "photon") return [[stroke(wave(a, b), seed, 0, 1, { width: 1 * wide }), 0, 1]];
+    if (kind === "weak")
+      return [[stroke(wave(a, b, 12, 5), seed, 0, 1, { width: 1.1 * wide }), 0, 1]];
+    if (kind === "higgs") {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const n = Math.max(2, Math.round(L / 12));
+      const at = (u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+      return Array.from({ length: n }, (_, i) => [
+        stroke(segment(at(i / n), at((i + 0.58) / n)), seed + i, 0, 1, { width: 1.15 * wide }),
+        i / n,
+        (i + 0.58) / n,
+      ]);
+    }
+    const anti = p[0] === "~";
+    return [
+      [stroke(segment(a, b), seed, 0, 1, { width: 1.1 * wide }), 0, 1],
+      [anti ? arrow(b, a, seed + 1) : arrow(a, b, seed + 1), 0.45, 0.6],
+    ];
+  }
+  function drawLine(parts, T, f) {
+    for (const [s, a, b] of parts) {
+      const g = clamp((f - a) / (b - a), 0, 1);
+      if (g > 0) drawStroke(s, T, g);
+    }
+  }
+
+  /** a particle's name beside its line, typeset; it lives in the layer under the pencil */
+  function nameTag(p, at, u) {
+    const el = document.createElement("div");
+    el.innerHTML = o.math.particles[p] ?? "";
+    Object.assign(el.style, {
+      position: "absolute",
+      left: "0",
+      top: "0",
+      width: "max-content",
+      transformOrigin: "0 0",
+      fontSize: "12.5px",
+      opacity: "0.78",
+      visibility: "hidden",
+    });
+    o.board.append(el);
+    const tag = { el, w: el.offsetWidth, h: el.offsetHeight, at, u, tilt: 0 };
+    el.style.display = "none";
+    el.style.visibility = "";
+    return tag;
+  }
+
+  /**
+   * A trip's diagram: the boson that carries the view over (a gluon, a W, a Z or a Higgs) and
+   * the tree-level branches along it. Where it branches the boson itself carries on; a branch
+   * may split up to three more times, each time by a vertex of the Standard Model, so between
+   * them the trees use every particle in it. No branch rejoins another (no loops), and the
+   * stretches near either strand stay bare so the posts there read cleanly. Each piece is drawn
+   * as the boson's head passes its root, with the particle's name beside it. Its vertices can be
+   * clicked.
    */
   function tree(from, land, seed) {
     const R = rng(seed);
@@ -780,89 +920,66 @@ export function createFeynman(o) {
     const base = Math.atan2(dy, dx);
     const pieces = [];
     const vertices = [];
-    // `anti`: a quark line whose arrow runs back toward its root
-    const line = (kind, anti, a, b, k) =>
-      kind === "gluon"
-        ? [stroke(coil(a, b, 2.6, 6.5), k, 0, 1, { width: 1.05 })]
-        : kind === "photon"
-          ? [stroke(wave(a, b), k, 0, 1, { width: 1 })]
-          : [
-              stroke(segment(a, b), k, 0, 1, { width: 1.1 }),
-              anti ? arrow(b, a, k + 1) : arrow(a, b, k + 1),
-            ];
-    const branch = (kind, anti, root, angle, len, u, span, depth, k) => {
+    const tags = [];
+    const r0 = R();
+    const boson = r0 < 0.3 ? "g" : r0 < 0.5 ? "W+" : r0 < 0.7 ? "W-" : r0 < 0.85 ? "Z" : "H";
+    const trunk = lineOf(boson, from, land, seed + 900, 1.25);
+    const beside = (a, b, side, u) => {
+      // halfway along, a little off the line
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const off = side * 13;
+      return [
+        (a[0] + b[0]) / 2 - ((b[1] - a[1]) / l) * off,
+        (a[1] + b[1]) / 2 + ((b[0] - a[0]) / l) * off,
+        u,
+      ];
+    };
+    const branch = (p, root, angle, len, u, span, depth, k, side) => {
       const end = [root[0] + Math.cos(angle) * len, root[1] + Math.sin(angle) * len];
-      pieces.push({ strokes: line(kind, anti, root, end, k), u, span, dot: root });
-      if (depth >= 2 || R() >= (depth === 0 ? 0.7 : 0.4)) return;
-      let type;
-      let kids;
-      if (kind === "gluon") {
-        [type, kids] =
-          R() < 0.55
-            ? [
-                "ggg",
-                [
-                  ["gluon", false],
-                  ["gluon", false],
-                ],
-              ]
-            : [
-                "qqg",
-                [
-                  ["quark", false],
-                  ["quark", true],
-                ],
-              ];
-      } else if (kind === "photon") {
-        [type, kids] = [
-          "qqa",
-          [
-            ["quark", false],
-            ["quark", true],
-          ],
-        ];
-      } else {
-        const boson = R() < 0.6 ? "gluon" : "photon";
-        [type, kids] = [
-          boson === "gluon" ? "qqg" : "qqa",
-          [
-            ["quark", anti],
-            [boson, false],
-          ],
-        ];
+      pieces.push({ parts: lineOf(p, root, end, k), u, span, dot: root });
+      if (len > 30) {
+        const [x, y] = beside(root, end, side, 0);
+        tags.push(nameTag(p, [x, y], u + span * 0.6));
       }
-      vertices.push({ at: end, type, u: u + span });
-      const spread = 0.35 + R() * 0.3;
-      kids.forEach(([kk, aa], j) => {
-        const sgn = j ? 1 : -1;
+      if (depth >= 3 || R() >= [0.78, 0.6, 0.35][depth]) return;
+      const [type, kids] = split(p, R);
+      vertices.push({ at: end, type, u: u + span, from: p, to: kids });
+      const spread = kids.length === 3 ? 0.62 : 0.36 + R() * 0.3;
+      kids.forEach((kid, j) => {
+        const sgn = kids.length === 3 ? j - 1 : j ? 1 : -1;
         branch(
-          kk,
-          aa,
+          kid,
           end,
           angle + sgn * spread,
-          len * (0.45 + R() * 0.25),
+          len * (0.55 + R() * 0.25),
           u + span * 0.9,
           span * 0.8,
           depth + 1,
-          k + 10 + sgn,
+          k + 10 + j * 3,
+          sgn || 1,
         );
       });
     };
-    const count = 10 + Math.floor(R() * 5);
+    const count = 8 + Math.floor(R() * 4);
     for (let i = 0; i < count; i++) {
       const u = 0.12 + ((i + R() * 0.6) / count) * 0.68;
       const root = [from[0] + dx * u, from[1] + dy * u];
-      const four = R() < 0.18;
+      const [type, kids] = offTrunk(boson, R);
       // short enough that a branch never reaches a strand
-      const len = Math.min(L * 0.12, 60 + R() * 110) * (four ? 0.75 : 1);
-      const sides = four ? [-1, 1] : [i % 2 ? 1 : -1];
-      for (const side of sides) {
-        const angle = base + side * (0.5 + R() * 0.55);
-        branch("gluon", false, root, angle, len, u, 0.06, 0, seed + i * 31 + (side > 0 ? 7 : 0));
-      }
-      vertices.push({ at: root, type: four ? "gggg" : "ggg", u });
+      const len = Math.min(L * 0.12, 70 + R() * 100) * (kids.length > 1 ? 0.8 : 1);
+      const sides = kids.length > 1 ? [-1, 1] : [i % 2 ? 1 : -1];
+      kids.forEach((kid, j) => {
+        const angle = base + sides[j] * (0.5 + R() * 0.55);
+        branch(kid, root, angle, len, u, 0.06, 0, seed + i * 31 + j * 7, sides[j]);
+      });
+      vertices.push({ at: root, type, u, from: boson, to: [boson, ...kids] });
     }
-    return { pieces, vertices };
+    // the travelling boson's own name, once it is under way and again before it lands
+    for (const u of [0.07, 0.5, 0.93]) {
+      const at = [from[0] + dx * u - (dy / L) * 15, from[1] + dy * u + (dx / L) * 15];
+      tags.push(nameTag(boson, at, u));
+    }
+    return { trunk, tree: { pieces, vertices, tags } };
   }
 
   /** a quark line's arrow, halfway along a to b */
@@ -884,8 +1001,12 @@ export function createFeynman(o) {
     const dy = land[1] - from[1];
     const L = Math.hypot(dx, dy) || 1;
     const board = o.math.board;
-    const n = board.length;
-    const order = board.map((_, i) => i).sort(() => R() - 0.5);
+    // a different handful each trip, few enough that they stay clear of each other
+    const n = Math.min(board.length, portrait ? 6 : 9);
+    const order = board
+      .map((_, i) => i)
+      .sort(() => R() - 0.5)
+      .slice(0, n);
     return order.map((e, i) => {
       const el = document.createElement("div");
       el.innerHTML = board[e];
@@ -896,7 +1017,7 @@ export function createFeynman(o) {
         width: "max-content",
         transformOrigin: "0 0",
         fontSize: `${14.5 + R() * 2.5}px`,
-        opacity: "0.62",
+        opacity: "0.46",
         visibility: "hidden",
       });
       const display = el.firstElementChild;
@@ -936,31 +1057,94 @@ export function createFeynman(o) {
   // its term comes typeset from the server (o.math.terms); here, what to call it and one line
   const TERMS = {
     qqg: {
-      name: ["쿼크–글루온 꼭짓점", "Quark–gluon vertex"],
+      name: ["강한 상호작용 · 쿼크–글루온", "Strong · quark–gluon"],
       say: [
-        "쿼크가 글루온을 내거나 흡수한다. 색이 Tᵃ만큼 돈다.",
-        "A quark emits or absorbs a gluon; its colour turns by Tᵃ.",
-      ],
-    },
-    qqa: {
-      name: ["쿼크–광자 꼭짓점", "Quark–photon vertex"],
-      say: [
-        "전하를 띤 쿼크가 광자를 낸다. 색은 그대로다.",
-        "A charged quark emits a photon. Its colour stays.",
+        "쿼크가 글루온을 내거나 흡수하고, 글루온은 쿼크쌍이 된다. 색이 Tᵃ만큼 돈다.",
+        "A quark emits or absorbs a gluon, or a gluon turns into a pair; colour turns by Tᵃ.",
       ],
     },
     ggg: {
-      name: ["세 글루온 꼭짓점", "Three-gluon vertex"],
+      name: ["강한 상호작용 · 세 글루온", "Strong · three gluons"],
       say: [
-        "글루온이 글루온과 직접 붙는다. 게이지군이 비가환이라 −¼F²에서 나오는 항.",
-        "Gluons couple to gluons directly: the non-abelian part of −¼F².",
+        "글루온이 글루온과 직접 붙는다. SU(3)가 비가환이라 −¼G²에서 나오는 항.",
+        "Gluons couple to gluons directly: the non-abelian part of −¼G².",
       ],
     },
     gggg: {
-      name: ["네 글루온 꼭짓점", "Four-gluon vertex"],
+      name: ["강한 상호작용 · 네 글루온", "Strong · four gluons"],
       say: [
-        "−¼F²의 g² 차수 항. 네 글루온이 한 점에서 만난다.",
-        "The g² piece of −¼F²: four gluons meet at one point.",
+        "−¼G²의 g² 차수 항. 네 글루온이 한 점에서 만난다.",
+        "The g² piece of −¼G²: four gluons meet at one point.",
+      ],
+    },
+    ffa: {
+      name: ["전자기 상호작용", "Electromagnetic"],
+      say: [
+        "전하 Q를 가진 페르미온이 광자와 붙는다. 맛은 바뀌지 않는다.",
+        "A fermion of charge Q couples to the photon. Flavour stays.",
+      ],
+    },
+    ffZ: {
+      name: ["약한 상호작용 · 중성 흐름", "Weak · neutral current"],
+      say: [
+        "Z는 맛을 바꾸지 않고 붙는다. 중성미자도 여기에는 붙는다.",
+        "The Z couples without changing flavour, to neutrinos too.",
+      ],
+    },
+    lnW: {
+      name: ["약한 상호작용 · 전하 흐름 (렙톤)", "Weak · charged current (leptons)"],
+      say: [
+        "W가 전하 렙톤과 그 중성미자를 잇는다. 왼손 성분만 참여한다.",
+        "The W joins a charged lepton to its neutrino. Only left-handed parts take part.",
+      ],
+    },
+    qqW: {
+      name: ["약한 상호작용 · 전하 흐름 (쿼크)", "Weak · charged current (quarks)"],
+      say: [
+        "W가 위 쿼크와 아래 쿼크를 잇는다. 세대가 섞이는 정도는 CKM 행렬 V가 정한다.",
+        "The W joins an up-type to a down-type quark; the CKM matrix V sets the mixing.",
+      ],
+    },
+    ffH: {
+      name: ["유카와 결합", "Yukawa coupling"],
+      say: [
+        "힉스는 질량에 비례해 페르미온과 붙는다. 무거울수록 세다.",
+        "The Higgs couples to a fermion in proportion to its mass.",
+      ],
+    },
+    WWa: {
+      name: ["전기약 게이지 · WWγ", "Electroweak gauge · WWγ"],
+      say: [
+        "W는 전하가 있어서 광자와 붙는다. W_μν = ∂_μW_ν − ∂_νW_μ.",
+        "The W is charged, so it couples to the photon. W_μν = ∂_μW_ν − ∂_νW_μ.",
+      ],
+    },
+    WWZ: {
+      name: ["전기약 게이지 · WWZ", "Electroweak gauge · WWZ"],
+      say: [
+        "SU(2)가 비가환이라 생기는 게이지 보손끼리의 결합.",
+        "Gauge bosons coupling to each other, because SU(2) is non-abelian.",
+      ],
+    },
+    WWH: {
+      name: ["힉스–W", "Higgs–W"],
+      say: [
+        "W가 질량을 얻는 바로 그 항에서 나온다. 세기는 W의 질량에 비례한다.",
+        "From the very term that gives the W its mass; its strength goes as that mass.",
+      ],
+    },
+    ZZH: {
+      name: ["힉스–Z", "Higgs–Z"],
+      say: [
+        "Z가 질량을 얻는 항에서 나온다. 세기는 Z의 질량에 비례한다.",
+        "From the term that gives the Z its mass; its strength goes as that mass.",
+      ],
+    },
+    HHH: {
+      name: ["힉스 자체 결합", "Higgs self-coupling"],
+      say: [
+        "힉스 퍼텐셜 λ(φ†φ)²을 진공 기댓값 v 주변에서 전개하면 나온다.",
+        "From expanding the potential λ(φ†φ)² about the vacuum value v.",
       ],
     },
   };
@@ -970,10 +1154,12 @@ export function createFeynman(o) {
   function openBubble(v) {
     const k = lang === "en" ? 1 : 0;
     const info = TERMS[v.type];
+    const P = (p) => o.math.particles[p] ?? "";
     const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     pop.innerHTML =
       `<div style="font-weight:600;font-size:11.5px;color:rgb(${RED})">${esc(info.name[k])}</div>` +
-      `<div style="font-size:15px;color:rgb(26,24,30);margin:2px 0 4px">${o.math.terms[v.type]}</div>` +
+      `<div style="font-size:14px;color:rgb(26,24,30);margin-top:5px">${P(v.from)} <span style="opacity:.6;margin:0 .3em">→</span> ${v.to.map(P).join("&ensp;")}</div>` +
+      `<div style="font-size:13.5px;color:rgb(26,24,30);margin:2px 0 4px">${o.math.terms[v.type]}</div>` +
       `<div>${esc(info.say[k])}</div><i></i>`;
     const display = pop.querySelector(".katex-display");
     if (display) Object.assign(display.style, { margin: ".45em 0 .35em", textAlign: "left" });
@@ -1033,11 +1219,18 @@ export function createFeynman(o) {
     for (const b of t.pieces) {
       const f = clamp((reach - b.u) / b.span, 0, 1);
       if (f <= 0) continue;
-      for (const s of b.strokes) drawStroke(s, 0, f);
+      drawLine(b.parts, 0, f);
       ink.fillStyle = `rgba(${GRAPHITE},.8)`;
       ink.beginPath();
       ink.arc(b.dot[0], b.dot[1], 2.1, 0, 6.283);
       ink.fill();
+    }
+    for (const g of t.tags) {
+      const [sx, sy] = toScreen(...g.at);
+      const on = reach >= g.u && sx > -40 && sx < W + 40 && sy > -40 && sy < H + 40;
+      g.el.style.display = on ? "" : "none";
+      if (on)
+        g.el.style.transform = `translate(${sx}px, ${sy}px) scale(${cam.z}) translate(${-g.w / 2}px, ${-g.h / 2}px)`;
     }
   }
 
@@ -1048,8 +1241,9 @@ export function createFeynman(o) {
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
     dropMath(trail?.math);
+    dropMath(trail?.tree.tags);
     trail = {
-      stroke: trip.glu,
+      trunk: trip.trunk,
       tree: trip.tree,
       math: trip.math,
       box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
