@@ -129,6 +129,7 @@ export function createFeynman(o) {
     trip = null;
     there = null;
     trail = null;
+    bubble = null;
     makeGrain();
   }
 
@@ -155,10 +156,24 @@ export function createFeynman(o) {
     if (len <= span) return [S.origin[0] + len / 2, S.origin[0] + len / 2];
     return [S.origin[0] + span / 2 - 40, S.origin[0] + len - span / 2 + 40];
   }
+  /** where the camera may be dragged: along the strand, and over the gluon it was reached by */
+  function bounds(S) {
+    const [lo, hi] = panRange(S);
+    const x = [lo, hi];
+    const y = [S.origin[1], S.origin[1]];
+    if (trail) {
+      const [x0, y0, x1, y1] = trail.box;
+      x[0] = Math.min(x[0], x0);
+      x[1] = Math.max(x[1], x1);
+      y[0] = Math.min(y[0], y0);
+      y[1] = Math.max(y[1], y1);
+    }
+    return { x, y };
+  }
   function settle(now) {
     const r = rest(here);
     if (now) Object.assign(cam, r);
-    else slide = { from: cam.x, to: r.x, at: clock() };
+    else slide = { from: cam.x, to: r.x, fromY: cam.y, toY: r.y, at: clock() };
   }
 
   // --- the pencil -----------------------------------------------------------------
@@ -647,6 +662,7 @@ export function createFeynman(o) {
     } else if (slide) {
       const f = ease((T - slide.at) / 0.45);
       cam.x = mix(slide.from, slide.to, f);
+      cam.y = mix(slide.fromY, slide.toY, f);
       if (f >= 1) slide = null;
     }
     ink.setTransform(1, 0, 0, 1, 0, 0);
@@ -678,6 +694,7 @@ export function createFeynman(o) {
       drawNames(S, T);
       drawLabels(S, T);
     }
+    drawBubble();
 
     main.setTransform(1, 0, 0, 1, 0, 0);
     main.clearRect(0, 0, cv.width, cv.height);
@@ -693,6 +710,7 @@ export function createFeynman(o) {
   function go(to) {
     if (trip || !here || to === here.line || to < 0 || to >= LINES) return;
     const T = clock();
+    bubble = null;
     const S = here;
     const it = S.cur >= 0 ? S.items[S.cur] : null;
     const from = it ? it.v : [S.origin[0] + ((S.n + 1) * S.step) / 2, S.origin[1]];
@@ -742,10 +760,12 @@ export function createFeynman(o) {
   }
 
   /**
-   * Tree-level side branches along a travelling gluon: here and there it splits, and a gluon, a
-   * photon or a quark line runs off to the side, sometimes splitting once more. No branch ever
-   * rejoins another (no loops), and the stretches near either strand stay bare so the posts
-   * there read cleanly. Each piece is drawn as the gluon's head passes its root.
+   * Tree-level side branches along a travelling gluon. Off the gluon itself only gluons branch
+   * (a three-gluon vertex, now and then a four-gluon one); a branch may split once or twice more,
+   * but only the way the Lagrangian allows: a gluon into two gluons or a quark pair, a photon
+   * into a quark pair, a quark into a quark and a gluon or a photon. No branch rejoins another
+   * (no loops), and the stretches near either strand stay bare so the posts there read cleanly.
+   * Each piece is drawn as the gluon's head passes its root. Its vertices can be clicked.
    */
   function tree(from, land, seed) {
     const R = rng(seed);
@@ -753,44 +773,91 @@ export function createFeynman(o) {
     const dy = land[1] - from[1];
     const L = Math.hypot(dx, dy) || 1;
     const base = Math.atan2(dy, dx);
-    const out = [];
-    const kinds = ["gluon", "photon", "quark"];
-    const line = (kind, a, b, k) =>
+    const pieces = [];
+    const vertices = [];
+    // `anti`: a quark line whose arrow runs back toward its root
+    const line = (kind, anti, a, b, k) =>
       kind === "gluon"
         ? [stroke(coil(a, b, 2.6, 6.5), k, 0, 1, { width: 1.05 })]
         : kind === "photon"
           ? [stroke(wave(a, b), k, 0, 1, { width: 1 })]
-          : [stroke(segment(a, b), k, 0, 1, { width: 1.1 }), arrow(a, b, k + 1)];
-    const branch = (root, angle, len, u, span, depth, k) => {
+          : [
+              stroke(segment(a, b), k, 0, 1, { width: 1.1 }),
+              anti ? arrow(b, a, k + 1) : arrow(a, b, k + 1),
+            ];
+    const branch = (kind, anti, root, angle, len, u, span, depth, k) => {
       const end = [root[0] + Math.cos(angle) * len, root[1] + Math.sin(angle) * len];
-      const kind = kinds[Math.floor(R() * kinds.length)];
-      out.push({ strokes: line(kind, root, end, k), u, span, dot: root });
-      if (depth < 2 && R() < (depth === 0 ? 0.7 : 0.4)) {
-        const spread = 0.35 + R() * 0.3;
-        for (const sgn of [-1, 1]) {
-          branch(
-            end,
-            angle + sgn * spread,
-            len * (0.45 + R() * 0.25),
-            u + span * 0.9,
-            span * 0.8,
-            depth + 1,
-            k + 10 + sgn,
-          );
-        }
+      pieces.push({ strokes: line(kind, anti, root, end, k), u, span, dot: root });
+      if (depth >= 2 || R() >= (depth === 0 ? 0.7 : 0.4)) return;
+      let type;
+      let kids;
+      if (kind === "gluon") {
+        [type, kids] =
+          R() < 0.55
+            ? [
+                "ggg",
+                [
+                  ["gluon", false],
+                  ["gluon", false],
+                ],
+              ]
+            : [
+                "qqg",
+                [
+                  ["quark", false],
+                  ["quark", true],
+                ],
+              ];
+      } else if (kind === "photon") {
+        [type, kids] = [
+          "qqa",
+          [
+            ["quark", false],
+            ["quark", true],
+          ],
+        ];
+      } else {
+        const boson = R() < 0.6 ? "gluon" : "photon";
+        [type, kids] = [
+          boson === "gluon" ? "qqg" : "qqa",
+          [
+            ["quark", anti],
+            [boson, false],
+          ],
+        ];
       }
+      vertices.push({ at: end, type, u: u + span });
+      const spread = 0.35 + R() * 0.3;
+      kids.forEach(([kk, aa], j) => {
+        const sgn = j ? 1 : -1;
+        branch(
+          kk,
+          aa,
+          end,
+          angle + sgn * spread,
+          len * (0.45 + R() * 0.25),
+          u + span * 0.9,
+          span * 0.8,
+          depth + 1,
+          k + 10 + sgn,
+        );
+      });
     };
     const count = 10 + Math.floor(R() * 5);
     for (let i = 0; i < count; i++) {
       const u = 0.12 + ((i + R() * 0.6) / count) * 0.68;
       const root = [from[0] + dx * u, from[1] + dy * u];
-      const side = i % 2 ? 1 : -1;
-      const angle = base + side * (0.5 + R() * 0.55);
+      const four = R() < 0.18;
       // short enough that a branch never reaches a strand
-      const len = Math.min(L * 0.12, 60 + R() * 110);
-      branch(root, angle, len, u, 0.06, 0, seed + i * 31);
+      const len = Math.min(L * 0.12, 60 + R() * 110) * (four ? 0.75 : 1);
+      const sides = four ? [-1, 1] : [i % 2 ? 1 : -1];
+      for (const side of sides) {
+        const angle = base + side * (0.5 + R() * 0.55);
+        branch("gluon", false, root, angle, len, u, 0.06, 0, seed + i * 31 + (side > 0 ? 7 : 0));
+      }
+      vertices.push({ at: root, type: four ? "gggg" : "ggg", u });
     }
-    return out;
+    return { pieces, vertices };
   }
 
   /** a quark line's arrow, halfway along a to b */
@@ -850,7 +917,7 @@ export function createFeynman(o) {
     let x = 0;
     let raisedAt = null; // where the last superscript started, for a subscript to stack under
     let raisedEnd = 0;
-    for (const [t, kind] of runs(eq)) {
+    for (let [t, kind] of runs(eq)) {
       if (kind === "m") {
         const f = px * 0.78;
         ink.font = MATH(f);
@@ -865,11 +932,19 @@ export function createFeynman(o) {
       }
       const f = kind ? px * 0.66 : px;
       ink.font = MATH(f);
+      // a combining macron (ψ̄) sits wherever the font puts it, so it is drawn as a line instead
+      const bars = [];
+      const plain = t.replace(/(.)\u0304/gu, (m, ch, i) => {
+        const before = t.slice(0, i).replace(/\u0304/g, "");
+        bars.push([ink.measureText(before).width, ink.measureText(ch).width]);
+        return ch;
+      });
+      t = plain;
       const w = ink.measureText(t).width;
       let at = x;
       if (kind === "_" && raisedAt !== null) at = raisedAt;
       const y = kind === "^" ? -px * 0.42 : kind === "_" ? px * 0.24 : 0;
-      items.push({ kind, t, x: at, y, f });
+      items.push({ kind, t, x: at, y, f, bars });
       if (kind === "^") {
         raisedAt = x;
         raisedEnd = x + w;
@@ -920,52 +995,170 @@ export function createFeynman(o) {
       ink.clip();
       ink.fillStyle = "rgba(52,48,56,.5)";
       ink.strokeStyle = "rgba(52,48,56,.5)";
-      ink.lineWidth = 0.8;
-      ink.textBaseline = "alphabetic";
-      for (const it of m.items) {
-        if (it.kind !== "m") {
-          ink.font = MATH(it.f);
-          ink.fillText(it.t, it.x, it.y);
-          continue;
-        }
-        // a 2x2 matrix between hand-drawn round brackets
-        ink.font = MATH(it.f);
-        const h = it.f * 2.3;
-        const top = -it.f * 1.45;
-        it.rows.forEach((r, k) => {
-          const y = top + it.f * (1.05 + k * 1.1);
-          ink.fillText(
-            r[0] ?? "",
-            it.x + it.f * 0.3 + it.cols[0] - ink.measureText(r[0] ?? "").width,
-            y,
-          );
-          ink.fillText(
-            r[1] ?? "",
-            it.x + it.f * 0.6 + it.cols[0] + it.cols[1] - ink.measureText(r[1] ?? "").width,
-            y,
-          );
-        });
-        for (const [x0, dir] of [
-          [it.x, 1],
-          [it.x + it.w, -1],
-        ]) {
-          ink.beginPath();
-          ink.moveTo(x0 + dir * it.f * 0.25, top + it.f * 0.1);
-          ink.quadraticCurveTo(
-            x0 - dir * it.f * 0.1,
-            top + h / 2,
-            x0 + dir * it.f * 0.25,
-            top + h - it.f * 0.1,
-          );
-          ink.stroke();
-        }
-      }
+      drawEq(m.items);
       ink.restore();
     }
   }
 
+  /** a set equation (from typeset) at the origin of the current transform */
+  function drawEq(items) {
+    ink.lineWidth = 0.8;
+    ink.textBaseline = "alphabetic";
+    for (const it of items) {
+      if (it.kind !== "m") {
+        ink.font = MATH(it.f);
+        ink.fillText(it.t, it.x, it.y);
+        for (const [bx, bw] of it.bars ?? [])
+          ink.fillRect(it.x + bx + bw * 0.22, it.y - it.f * 0.66, bw * 0.7, it.f * 0.055);
+        continue;
+      }
+      // a 2x2 matrix between hand-drawn round brackets
+      ink.font = MATH(it.f);
+      const h = it.f * 2.3;
+      const top = -it.f * 1.45;
+      it.rows.forEach((r, k) => {
+        const y = top + it.f * (1.05 + k * 1.1);
+        ink.fillText(
+          r[0] ?? "",
+          it.x + it.f * 0.3 + it.cols[0] - ink.measureText(r[0] ?? "").width,
+          y,
+        );
+        ink.fillText(
+          r[1] ?? "",
+          it.x + it.f * 0.6 + it.cols[0] + it.cols[1] - ink.measureText(r[1] ?? "").width,
+          y,
+        );
+      });
+      for (const [x0, dir] of [
+        [it.x, 1],
+        [it.x + it.w, -1],
+      ]) {
+        ink.beginPath();
+        ink.moveTo(x0 + dir * it.f * 0.25, top + it.f * 0.1);
+        ink.quadraticCurveTo(
+          x0 - dir * it.f * 0.1,
+          top + h / 2,
+          x0 + dir * it.f * 0.25,
+          top + h - it.f * 0.1,
+        );
+        ink.stroke();
+      }
+    }
+  }
+
+  // --- what a vertex stands for --------------------------------------------------------
+  // the interaction term of each kind of vertex, with D_μ = ∂_μ − igA^a_μT^a as written behind
+  const TERMS = {
+    qqg: {
+      name: ["쿼크–글루온", "Quark–gluon"],
+      term: "g ψ̄γ^{μ}T^{a}ψ A^{a}_{μ}",
+      say: [
+        "쿼크가 글루온을 내거나 흡수한다. 색이 Tᵃ만큼 돈다.",
+        "A quark emits or absorbs a gluon; its colour turns by Tᵃ.",
+      ],
+    },
+    qqa: {
+      name: ["쿼크–광자", "Quark–photon"],
+      term: "eQ ψ̄γ^{μ}ψ A_{μ}",
+      say: [
+        "전하를 띤 쿼크가 광자를 낸다. 색은 그대로다.",
+        "A charged quark emits a photon. Its colour stays.",
+      ],
+    },
+    ggg: {
+      name: ["세 글루온", "Three gluons"],
+      term: "−g ε^{abc}(∂_{μ}A^{a}_{ν})A^{bμ}A^{cν}",
+      say: [
+        "글루온이 글루온과 직접 붙는다. 게이지군이 비가환이라 −¼F²에서 나오는 항.",
+        "Gluons couple to gluons directly: the non-abelian part of −¼F².",
+      ],
+    },
+    gggg: {
+      name: ["네 글루온", "Four gluons"],
+      term: "−¼g² ε^{eab}ε^{ecd}A^{a}_{μ}A^{b}_{ν}A^{cμ}A^{dν}",
+      say: [
+        "−¼F²의 g² 차수 항. 네 글루온이 한 점에서 만난다.",
+        "The g² piece of −¼F²: four gluons meet at one point.",
+      ],
+    },
+  };
+  const NAME = `600 11.5px ${FONT}`;
+  const SAY = `400 12.5px ${FONT}`;
+  let bubble = null; // the vertex whose term is shown, and when it was opened
+
+  /** a rounded box with a tail pointing at the clicked vertex, its term written inside */
+  function drawBubble() {
+    if (!bubble) return;
+    const info = TERMS[bubble.v.type];
+    const k = lang === "en" ? 1 : 0;
+    const [vx, vy] = toScreen(...bubble.v.at);
+    if (vx < -10 || vx > W + 10 || vy < -10 || vy > H + 10) return;
+    ink.save();
+    ink.setTransform(d, 0, 0, d, 0, 0);
+    ink.globalAlpha = clamp((clock() - bubble.at) / 0.18, 0, 1);
+    ink.strokeStyle = `rgba(${RED},.9)`;
+    ink.lineWidth = 1.3;
+    ink.beginPath();
+    ink.arc(vx, vy, 6, 0, 6.283);
+    ink.stroke();
+
+    const eq = typeset(info.term, 18);
+    ink.font = SAY;
+    const rows = wrap(info.say[k], 250);
+    const sayW = Math.max(...rows.map((r) => ink.measureText(r).width));
+    ink.font = NAME;
+    const nameW = ink.measureText(info.name[k]).width;
+    const pad = 13;
+    const w = Math.ceil(Math.max(eq.w, sayW, nameW)) + pad * 2;
+    const h = pad + 13 + 10 + 24 + 8 + rows.length * 18 + pad - 4;
+    const gap = 13;
+    const top = portrait ? 170 : 70;
+    const above = vy - gap - h > top || vy + gap + h > H - 80;
+    const bx = clamp(vx - w / 2, 8, W - w - 8);
+    const by = above ? vy - gap - h : vy + gap;
+    const edge = above ? by + h : by;
+    const tx = clamp(vx, bx + 18, bx + w - 18);
+    const tip = above ? vy - 8 : vy + 8;
+
+    ink.fillStyle = "rgba(247,244,236,.97)";
+    ink.strokeStyle = `rgba(${GRAPHITE},.55)`;
+    ink.lineWidth = 1;
+    ink.beginPath();
+    ink.roundRect(bx, by, w, h, 10);
+    ink.fill();
+    ink.stroke();
+    // the tail, filled over the box's edge so the two read as one shape
+    ink.beginPath();
+    ink.moveTo(tx - 7, edge);
+    ink.lineTo(tip === vy ? vx : clamp(vx, tx - 14, tx + 14), tip);
+    ink.lineTo(tx + 7, edge);
+    ink.closePath();
+    ink.fill();
+    ink.beginPath();
+    ink.moveTo(tx - 7, edge);
+    ink.lineTo(clamp(vx, tx - 14, tx + 14), tip);
+    ink.lineTo(tx + 7, edge);
+    ink.stroke();
+
+    ink.textBaseline = "top";
+    ink.font = NAME;
+    ink.fillStyle = `rgba(${RED},.9)`;
+    ink.fillText(info.name[k], bx + pad, by + pad);
+    ink.save();
+    ink.translate(bx + pad, by + pad + 13 + 10 + 17);
+    ink.fillStyle = "rgba(26,24,30,.92)";
+    ink.strokeStyle = "rgba(26,24,30,.92)";
+    drawEq(eq.items);
+    ink.restore();
+    ink.textBaseline = "top";
+    ink.font = SAY;
+    ink.fillStyle = "rgba(48,46,52,.82)";
+    rows.forEach((r, i) => ink.fillText(r, bx + pad, by + pad + 13 + 10 + 24 + 8 + i * 18));
+    ink.restore();
+  }
+
   function drawTree(t, reach) {
-    for (const b of t) {
+    for (const b of t.pieces) {
       const f = clamp((reach - b.u) / b.span, 0, 1);
       if (f <= 0) continue;
       for (const s of b.strokes) drawStroke(s, 0, f);
@@ -979,7 +1172,15 @@ export function createFeynman(o) {
   function finishTrip() {
     here = there;
     there = null;
-    trail = { stroke: trip.glu, tree: trip.tree, math: trip.math };
+    const pts = [trip.from, trip.land, ...trip.tree.vertices.map((v) => v.at)];
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    trail = {
+      stroke: trip.glu,
+      tree: trip.tree,
+      math: trip.math,
+      box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+    };
     trip = null;
     Object.assign(cam, rest(here));
   }
@@ -999,6 +1200,7 @@ export function createFeynman(o) {
   function busy(T) {
     if (trip || slide) return true;
     if (T < selBorn + 0.35) return true;
+    if (bubble && T < bubble.at + 0.2) return true;
     if (!here) return false;
     const last = Math.max(here.postsAt ?? 0, here.lineAt ?? -1e6) + 2.6;
     return T < last;
@@ -1019,11 +1221,13 @@ export function createFeynman(o) {
     const [x, y] = toScreen(...it.v);
     const at = portrait ? y : x;
     const size = portrait ? H : W;
-    if (at < size * 0.18 || at > size * 0.82) {
+    // back onto the strand if it was dragged off along a gluon, and along it if needed
+    const along = at < size * 0.18 || at > size * 0.82;
+    if (along || cam.y !== S.origin[1]) {
       const [lo, hi] = panRange(S);
-      const to = clamp(it.v[0], lo, hi);
-      if (reduce) cam.x = to;
-      else slide = { from: cam.x, to, at: clock() };
+      const to = along ? clamp(it.v[0], lo, hi) : cam.x;
+      if (reduce) Object.assign(cam, { x: to, y: S.origin[1] });
+      else slide = { from: cam.x, to, fromY: cam.y, toY: S.origin[1], at: clock() };
     }
     o.onLive(`${titleOf(posts[it.post])}, ${posts[it.post].date}`);
     kick();
@@ -1046,6 +1250,7 @@ export function createFeynman(o) {
       near(it.end, 22, { item: i });
       near(it.v, 16, { item: i });
     });
+    if (trail) for (const v of trail.tree.vertices) near(v.at, 14, { vertex: v });
     if (best) return best;
     // a written title is as good as its vertex
     for (const b of S.labels) {
@@ -1068,15 +1273,16 @@ export function createFeynman(o) {
   };
   function onDown(e) {
     const [x, y] = local(e);
-    down = { x, y, cam: cam.x, moved: false };
+    down = { x, y, cx: cam.x, cy: cam.y, moved: false };
     stage.setPointerCapture?.(e.pointerId);
   }
   function onMove(e) {
     const [x, y] = local(e);
     if (!down) {
       const h = hit(x, y);
-      const [lo, hi] = here ? panRange(here) : [0, 0];
-      stage.style.cursor = h ? "pointer" : hi > lo ? "grab" : "default";
+      const b = here ? bounds(here) : { x: [0, 0], y: [0, 0] };
+      const free = b.x[1] > b.x[0] || b.y[1] > b.y[0];
+      stage.style.cursor = h ? "pointer" : free ? "grab" : "default";
       return;
     }
     const dx = x - down.x;
@@ -1085,8 +1291,12 @@ export function createFeynman(o) {
     down.moved = true;
     if (trip || !here) return;
     slide = null;
-    const [lo, hi] = panRange(here);
-    cam.x = clamp(down.cam + (portrait ? dy : -dx) / cam.z, lo, hi);
+    const b = bounds(here);
+    // the point under the pointer follows it
+    const wx = portrait ? dy : -dx;
+    const wy = portrait ? dx : -dy;
+    cam.x = clamp(down.cx + wx / cam.z, ...b.x);
+    cam.y = clamp(down.cy + (portrait ? -wy : wy) / cam.z, ...b.y);
     kick();
   }
   function onUp(e) {
@@ -1095,6 +1305,20 @@ export function createFeynman(o) {
     down = null;
     if (was.moved || e.type === "pointercancel") return;
     const h = hit(...local(e));
+    if (h?.vertex) {
+      bubble = bubble?.v === h.vertex ? null : { v: h.vertex, at: clock() };
+      if (bubble) {
+        const k = lang === "en" ? 1 : 0;
+        const info = TERMS[h.vertex.type];
+        o.onLive(`${info.name[k]}: ${info.say[k]}`);
+      }
+      kick();
+      return;
+    }
+    if (bubble) {
+      bubble = null;
+      kick();
+    }
     if (!h) return;
     if (h.item === here.cur) o.onOpen(posts[here.items[h.item].post].slug);
     else select(h.item);
@@ -1124,6 +1348,12 @@ export function createFeynman(o) {
       t?.closest?.("dialog")
     )
       return;
+    if (e.key === "Escape" && bubble) {
+      bubble = null;
+      kick();
+      e.preventDefault();
+      return;
+    }
     const next = portrait ? "ArrowUp" : "ArrowRight";
     const prev = portrait ? "ArrowDown" : "ArrowLeft";
     if (e.key === next) select(Math.min(here.n - 1, here.cur + 1));
