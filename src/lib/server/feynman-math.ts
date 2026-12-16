@@ -37,10 +37,10 @@ const render = (tex: string) =>
 
 let made: { board: string[]; terms: Record<VertexType, string> } | null = null;
 
-/** the board, numbered like a paper's equations, and the vertex terms, as HTML */
+/** the board and the vertex terms, as HTML */
 export function feynmanMath() {
   made ??= {
-    board: BOARD.map((tex, i) => render(`${tex} \\qquad (2.${i + 1})`)),
+    board: BOARD.map(render),
     terms: Object.fromEntries(Object.entries(TERMS).map(([k, tex]) => [k, render(tex)])) as Record<
       VertexType,
       string
