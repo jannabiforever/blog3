@@ -680,8 +680,14 @@ export function createFeynman(o) {
     if (here) drawStrand(here, T, trip ? skipHere : skipThere);
     if (there) drawStrand(there, T, trip?.skip);
     useCamera();
-    if (trail && !trip) drawStroke(trail.stroke, T, 1);
-    if (trip) drawStroke(trip.glu, T, reach);
+    if (trail && !trip) {
+      drawStroke(trail.stroke, T, 1);
+      drawTree(trail.tree, 1);
+    }
+    if (trip) {
+      drawStroke(trip.glu, T, reach);
+      drawTree(trip.tree, reach);
+    }
     // paper grain lifts graphite off at random, the texture of a pencil line
     ink.save();
     ink.setTransform(1, 0, 0, 1, 0, 0);
@@ -752,15 +758,88 @@ export function createFeynman(o) {
       cam: { ...cam },
       rest: rest(B),
       glu: stroke(coil(from, land), 4000 + to * 7 + (it?.post ?? 0), 0, 1, { width: 1.3 }),
+      tree: tree(from, land, 4100 + to * 7 + (it?.post ?? 0)),
     };
     slide = null;
     kick();
   }
 
+  /**
+   * Tree-level side branches along a travelling gluon: here and there it splits, and a gluon, a
+   * photon or a quark line runs off to the side, sometimes splitting once more. No branch ever
+   * rejoins another (no loops), and the stretches near either strand stay bare so the posts
+   * there read cleanly. Each piece is drawn as the gluon's head passes its root.
+   */
+  function tree(from, land, seed) {
+    const R = rng(seed);
+    const dx = land[0] - from[0];
+    const dy = land[1] - from[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const base = Math.atan2(dy, dx);
+    const out = [];
+    const kinds = ["gluon", "photon", "quark"];
+    const line = (kind, a, b, k) =>
+      kind === "gluon"
+        ? [stroke(coil(a, b, 2.6, 6.5), k, 0, 1, { width: 1.05 })]
+        : kind === "photon"
+          ? [stroke(wave(a, b), k, 0, 1, { width: 1 })]
+          : [stroke(segment(a, b), k, 0, 1, { width: 1.1 }), arrow(a, b, k + 1)];
+    const branch = (root, angle, len, u, span, depth, k) => {
+      const end = [root[0] + Math.cos(angle) * len, root[1] + Math.sin(angle) * len];
+      const kind = kinds[Math.floor(R() * kinds.length)];
+      out.push({ strokes: line(kind, root, end, k), u, span, dot: root });
+      if (depth < 2 && R() < (depth === 0 ? 0.7 : 0.4)) {
+        const spread = 0.35 + R() * 0.3;
+        for (const sgn of [-1, 1]) {
+          branch(
+            end,
+            angle + sgn * spread,
+            len * (0.45 + R() * 0.25),
+            u + span * 0.9,
+            span * 0.8,
+            depth + 1,
+            k + 10 + sgn,
+          );
+        }
+      }
+    };
+    const count = 10 + Math.floor(R() * 5);
+    for (let i = 0; i < count; i++) {
+      const u = 0.12 + ((i + R() * 0.6) / count) * 0.68;
+      const root = [from[0] + dx * u, from[1] + dy * u];
+      const side = i % 2 ? 1 : -1;
+      const angle = base + side * (0.5 + R() * 0.55);
+      // short enough that a branch never reaches a strand
+      const len = Math.min(L * 0.12, 60 + R() * 110);
+      branch(root, angle, len, u, 0.06, 0, seed + i * 31);
+    }
+    return out;
+  }
+
+  /** a quark line's arrow, halfway along a to b */
+  function arrow(a, b, seed) {
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const p = (r, t) => [m[0] + Math.cos(ang + t) * r, m[1] + Math.sin(ang + t) * r];
+    return stroke([p(5.5, 2.5), p(3, 0), p(5.5, -2.5)], seed, 0, 1, { width: 1 });
+  }
+
+  function drawTree(t, reach) {
+    for (const b of t) {
+      const f = clamp((reach - b.u) / b.span, 0, 1);
+      if (f <= 0) continue;
+      for (const s of b.strokes) drawStroke(s, 0, f);
+      ink.fillStyle = `rgba(${GRAPHITE},.8)`;
+      ink.beginPath();
+      ink.arc(b.dot[0], b.dot[1], 2.1, 0, 6.283);
+      ink.fill();
+    }
+  }
+
   function finishTrip() {
     here = there;
     there = null;
-    trail = { stroke: trip.glu, skip: trip.skip };
+    trail = { stroke: trip.glu, tree: trip.tree, skip: trip.skip };
     trip = null;
     Object.assign(cam, rest(here));
   }
