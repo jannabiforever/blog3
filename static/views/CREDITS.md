@@ -8,3 +8,6 @@ Cropped, greyscaled and resized for the home page's view buttons.
   https://commons.wikimedia.org/wiki/File:Roger_Penrose-6Nov2005.jpg
 - `feynman.jpg`: Richard Feynman, 1959, author unknown, public domain, via Wikimedia Commons.
   https://commons.wikimedia.org/wiki/File:Richard_Feynman_1959_(cropped).png
+- `hawking.jpg`: Stephen Hawking, about 1980, by NASA (StarChild), public domain, via Wikimedia
+  Commons.
+  https://commons.wikimedia.org/wiki/File:Stephen_Hawking.StarChild.jpg
