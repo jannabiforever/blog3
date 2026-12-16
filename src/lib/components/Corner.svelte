@@ -61,7 +61,7 @@
           type="button"
           aria-pressed={view.current === v}
           onclick={() => setView(v)}
-          class="group relative flex h-9 w-[120px] items-center overflow-hidden rounded-full border border-faint-3 px-3.5 text-left transition-colors hover:border-faint hover:text-ink aria-pressed:border-accent aria-pressed:text-accent"
+          class="group relative flex h-11 w-[124px] items-center overflow-hidden rounded-full border border-faint-3 px-3.5 text-left transition-colors hover:border-faint hover:text-ink aria-pressed:border-accent aria-pressed:text-accent"
         >
           {@render pill(v)}
         </button>
@@ -73,7 +73,7 @@
     type="button"
     aria-haspopup="dialog"
     onclick={() => dialog.showModal()}
-    class="group relative mt-2 ml-1 flex h-9 w-[120px] items-center gap-1.5 overflow-hidden rounded-full border border-accent px-3.5 text-accent sm:hidden"
+    class="group relative mt-2 ml-1 flex h-11 w-[124px] items-center gap-1.5 overflow-hidden rounded-full border border-accent px-3.5 text-accent sm:hidden"
   >
     <span class="sr-only">{t("view")}:</span>
     {@render pill(view.current, false, true)}
@@ -103,7 +103,7 @@
           type="button"
           aria-pressed={view.current === v}
           onclick={() => pick(v)}
-          class="group relative flex h-14 w-full items-center overflow-hidden rounded-full border border-hair px-5 text-left transition-colors aria-pressed:border-accent aria-pressed:text-accent"
+          class="group relative flex h-[68px] w-full items-center overflow-hidden rounded-full border border-hair px-5 text-left transition-colors aria-pressed:border-accent aria-pressed:text-accent"
         >
           {@render pill(v, true)}
         </button>
