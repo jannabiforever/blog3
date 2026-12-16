@@ -2,15 +2,21 @@
 // @ts-nocheck -- WebGL drawing code, kept untyped like the other engines.
 //
 // The black hole of the Hawking view: one fragment shader on a full-screen triangle. Each pixel's
-// light ray is followed backwards through Schwarzschild space (lengths in Schwarzschild radii),
-// picking up the accretion disk wherever it crosses the disk's plane and ending either in the
-// hole or on the sky. The bending is the exact one for a non-rotating hole: in flat coordinates a
-// photon with angular momentum h obeys x'' = -(3/2) h² x / r⁵.
+// light ray is followed backwards through the space round a spinning (Kerr) hole, picking up the
+// accretion disk wherever it crosses the disk's plane and ending either in the hole or on the
+// sky. Lengths are in Schwarzschild radii of a still hole of the same mass (M = 1/2). The path is
+// the exact one: Hamilton's equations for light in Kerr-Schild coordinates, which stay regular
+// across the horizon. With no spin it is the Schwarzschild picture.
 //
 // Steps grow with distance from the hole, so most of the screen (rays that pass far from it)
 // costs a handful of steps, and only the pixels near the shadow pay for the tight orbits.
 
-/** Impact parameter of the photon sphere: the shadow's radius seen from far away. */
+import { frame, horizon, isco } from "./kerr";
+
+/**
+ * Impact parameter of a still hole's photon sphere: its shadow's radius seen from far away. The
+ * screen is laid out by it whatever the spin, which only flattens and shifts the shadow within.
+ */
 export const B_CRIT = 2.598;
 /** Where the camera rests, in Schwarzschild radii. */
 export const REST = 50;
@@ -29,12 +35,18 @@ uniform vec2 uCenter;   // the hole on screen, CSS px from the top left
 uniform float uFocal;   // CSS px
 uniform float uDist;    // camera distance
 uniform float uElev;    // camera height above the disk's plane, radians
-uniform float uRoll;
 uniform float uTime;
 uniform float uShadow;  // the shadow's radius on screen right now, CSS px
 uniform float uWin;     // radius of the opening the next universe is seen through, CSS px
 uniform float uGain;
 uniform float uWarp;    // 0 at rest, 1 while falling through
+uniform float uSpin;    // the spin as a length (-0.5 .. 0.5), of the hole run backwards in time
+uniform float uHorizon; // where a ray counts as lost
+uniform float uInner;   // the disk's inner edge
+uniform vec4 uT;        // the camera's frame, lowered: time leg, then forward, right, up (t, x, y, z)
+uniform vec4 uF;
+uniform vec4 uR;
+uniform vec4 uU;
 uniform float uSeed;
 uniform float uOuter;   // the disk's outer edge
 uniform vec3 uLo;
@@ -42,7 +54,6 @@ uniform vec3 uMid;
 uniform vec3 uHi;
 
 const int STEPS = 120;
-const float INNER = 2.6;
 const float TAU = 6.2831853;
 
 float hash21(vec2 p) {
@@ -135,16 +146,53 @@ vec3 sky(vec3 d, float far) {
   return c + cloud;
 }
 
-// the disk's light where a ray crosses its plane: rgb already weighted by alpha
-vec4 disk(vec3 hit, vec3 v) {
-  float r = length(hit.xz);
-  if (r < INNER || r > uOuter) return vec4(0.0);
+// the radius r of a point in Kerr-Schild coordinates (spin axis y): surfaces of constant r are
+// flattened ellipsoids, and r = 0 is a ring of radius a in the disk's plane
+float ksR(vec3 q) {
+  float w = dot(q, q) - uSpin * uSpin;
+  return sqrt(0.5 * (w + sqrt(w * w + 4.0 * uSpin * uSpin * q.y * q.y)));
+}
+
+// Light in the Kerr metric g = eta + f l l (Kerr-Schild form, M = 1/2), from the Hamiltonian
+// H = (p.p - E^2)/2 - f (E + l.p)^2 / 2: the velocity dx = dH/dp and the force dp = -dH/dx.
+void kick(vec3 x, vec3 p, float E, out vec3 vel, out vec3 force) {
+  float a2 = uSpin * uSpin;
+  float rho2 = dot(x, x);
+  float w = rho2 - a2;
+  float r2 = 0.5 * (w + sqrt(w * w + 4.0 * a2 * x.y * x.y));
+  float r = sqrt(r2);
+  float Ai = 1.0 / (r2 + a2);
+  vec3 l = vec3((r * x.x + uSpin * x.z) * Ai, x.y / r, (r * x.z - uSpin * x.x) * Ai);
+  float D = r2 * r2 + a2 * x.y * x.y;
+  float f = r2 * r / D;
+  float Phi = E + dot(l, p);
+  // gradients of r, f and l.p (p held fixed)
+  vec3 dr = (r * x + vec3(0.0, a2 * x.y / r, 0.0)) / (2.0 * r2 - rho2 + a2);
+  vec3 df = (3.0 * r2 * dr - r2 * r * (4.0 * r2 * r * dr + vec3(0.0, 2.0 * a2 * x.y, 0.0)) / D) / D;
+  float xp = x.x * p.x + x.z * p.z;
+  float N = r * xp + uSpin * (x.z * p.x - x.x * p.z);
+  vec3 dN = dr * xp + r * vec3(p.x, 0.0, p.z) + uSpin * vec3(-p.z, 0.0, p.x);
+  vec3 dS = dN * Ai - N * 2.0 * r * dr * Ai * Ai + vec3(0.0, p.y / r, 0.0) - x.y * p.y * dr / r2;
+  vel = p - f * Phi * l;
+  force = 0.5 * Phi * Phi * df + f * Phi * dS;
+}
+
+// the disk's light where a ray crosses its plane: rgb already weighted by alpha.
+// p, E: the light's momentum and energy there; E0: its energy as the camera took it
+vec4 disk(vec3 hit, vec3 p, float E, float E0) {
+  float rc = length(hit.xz);
+  float r = sqrt(max(rc * rc - uSpin * uSpin, 1.0e-4));
+  if (r < uInner || r > uOuter) return vec4(0.0);
   float a = atan(hit.z, hit.x);
-  // orbital speed as a static observer there measures it, and the light's shift from it
-  float beta = min(0.92, sqrt(0.5 / (r - 1.0)));
-  vec3 u = vec3(-sin(a), 0.0, cos(a));
-  float g = sqrt(1.0 - beta * beta) / (1.0 + beta * dot(u, normalize(v)));
-  g *= sqrt(1.0 - 1.0 / r);
+  // gas on a circular orbit going the hole's way round: its angular velocity and the time
+  // component of its four-velocity, then the light's shift between it and the camera
+  float sm = 0.70710678; // sqrt(M), M = 1/2
+  float r32 = r * sqrt(r);
+  float au = -uSpin; // the hole's own spin: uSpin is the reversed one
+  float om = -sm / (r32 + au * sm); // and in the reversed hole the gas runs backwards too
+  float ut = (r32 + au * sm) / (pow(r, 0.75) * sqrt(max(r32 - 1.5 * sqrt(r) + 2.0 * au * sm, 1.0e-3)));
+  float g = E / (E0 * ut * max(E - om * (hit.x * p.z - hit.z * p.x), 1.0e-3));
+  g = min(g, 3.0);
 
   // the gas turns faster further in; two copies of the pattern, half a period apart, are
   // crossfaded so the shear never winds the streaks up for good
@@ -159,9 +207,12 @@ vec4 disk(vec3 hit, vec3 v) {
   );
 
   float fade = 1.0 - smoothstep(uOuter * 0.35, uOuter, r);
-  float edge = smoothstep(INNER, INNER + 0.35, r) * fade * fade;
+  float edge = smoothstep(uInner, uInner + 0.35, r) * fade * fade;
   float dens = edge * (0.12 + 1.3 * n * n);
-  float T = pow(INNER / r, 0.75) * g * 1.75;
+  // inside 2.6 the gas keeps heating, but more slowly, or the inner edge would burn out to white
+  float T = pow(2.6 / r, r < 2.6 ? 0.35 : 0.75) * g * 1.75;
+  // past what a still hole's disk ever reaches, the brightness climbs more gently
+  T = T < 2.0 ? T : 2.0 + (T - 2.0) * 0.3;
   vec3 c = mix(uLo, uMid, smoothstep(0.12, 0.7, T));
   c = mix(c, uHi, smoothstep(0.7, 1.5, T));
   float alpha = clamp(dens * 1.3, 0.0, 0.96);
@@ -193,52 +244,63 @@ void main() {
 
   float ce = cos(uElev), se = sin(uElev);
   vec3 ro = uDist * vec3(0.0, se, -ce);
-  vec3 fw = vec3(0.0, -se, ce);
-  vec3 rt = vec3(1.0, 0.0, 0.0);
-  vec3 up = vec3(0.0, ce, se);
-  float cr = cos(uRoll), sr = sin(uRoll);
-  vec3 rd = normalize(fw + uv.x * (cr * rt + sr * up) + uv.y * (cr * up - sr * rt));
-  // The camera hovers at its radius, where lengths along the radius are longer by
-  // 1 / sqrt(1 - 1/r) than the coordinates say. Far away that is nothing; close in it squeezes
-  // the whole sky outside into a narrowing cone, stretched round the shadow's edge.
-  rd = normalize(rd + fw * dot(rd, fw) * (sqrt(max(0.0, 1.0 - 1.0 / uDist)) - 1.0));
-
-  vec3 p = ro;
-  vec3 v = rd;
-  vec3 hv = cross(p, v);
-  float h2 = dot(hv, hv);
+  // The camera hovers where it is. Following the light that reaches it backwards is the same
+  // as sending light out from it in the hole run backwards in time, which is the same hole
+  // spinning the other way (uSpin is already that one's). Sent that way the ray falls through
+  // the horizon like anything else, where the backward one would pile up on it for ever.
+  vec3 d = normalize(vec3(1.0, uv.x, uv.y));
+  vec4 p4 = uT + d.x * uF + d.y * uR + d.z * uU;
+  float E = -p4.x;
+  float E0 = E;
+  vec3 p = p4.yzw;
+  vec3 x = ro;
   float esc = max(34.0, uOuter + 6.0);
   vec3 col = vec3(0.0);
   float A = 0.0;
   bool out_ = false;
   int seen = 0;
+  vec3 v = vec3(0.0);
+  vec3 v0 = vec3(0.0);
+  float turn = 0.0;
 
   for (int i = 0; i < STEPS; i++) {
-    float r2 = dot(p, p);
-    float r = sqrt(r2);
-    if (r < 1.03) break;
-    if (r > esc && dot(p, v) > 0.0) { out_ = true; break; }
-    float dt = r * mix(0.05, 0.3, smoothstep(1.4, 16.0, r));
-    v -= 1.5 * h2 * p / (r2 * r2 * r) * dt;
-    vec3 q = p + v * dt;
+    float re = length(x);
+    float r = ksR(x);
+    if (r < uHorizon) break;
+    if (re > esc && dot(x, v) > 0.0 && i > 0) { out_ = true; break; }
+    // right by the hole the paths curl tightest, and there the steps are halved again
+    float dt = re * mix(0.14, 0.6, smoothstep(1.4, 16.0, re)) * mix(0.5, 1.0, smoothstep(0.9, 1.7, re));
+    // midpoint rule
+    vec3 v1, f1, v2, f2;
+    kick(x, p, E, v1, f1);
+    kick(x + v1 * (0.5 * dt), p + f1 * (0.5 * dt), E, v2, f2);
+    p += f2 * dt;
+    vec3 q = x + v2 * dt;
+    // only the path matters, so the momentum is rescaled to keep the pace near one
+    float sc = 1.0 / length(v2);
+    vec3 vn = v2 * sc;
+    p *= sc; E *= sc;
+    if (i == 0) v0 = vn; else turn += length(vn - v);
+    v = vn;
     // the first two crossings are the disk itself and its lensed far side; later ones pile up
     // into the photon ring, thinner than a pixel, which is drawn smooth below instead
-    if (p.y * q.y < 0.0 && seen < 2) {
+    if (x.y * q.y < 0.0 && seen < 2) {
       seen++;
-      vec4 d = disk(mix(p, q, p.y / (p.y - q.y)), v);
-      col += (1.0 - A) * d.rgb;
-      A += (1.0 - A) * d.a;
+      vec4 dk = disk(mix(x, q, x.y / (x.y - q.y)), p, E, E0);
+      col += (1.0 - A) * dk.rgb;
+      A += (1.0 - A) * dk.a;
     }
-    p = q;
+    x = q;
   }
-  // light that circled the hole before leaving: a thin ring at the shadow's edge
-  float b = sqrt(h2);
+  // light that circled the hole before leaving: a thin ring at the shadow's edge. How far a
+  // ray is from that edge is read off how far round it was bent.
   float wide = max(0.012, 0.75 * uDist / (uFocal * uPx));
-  float ring = exp(-(b - 2.6) * (b - 2.6) / (wide * wide));
+  float off = 1.741 * exp(-turn);
+  float ring = out_ ? exp(-off * off / (wide * wide)) : 0.0;
   col += (1.0 - A) * mix(uMid, uHi, 0.55) * ring * (0.55 - 0.3 * uv.x / (length(uv) + 1.0e-5));
   if (out_) {
-    vec3 to = normalize(v);
-    col += (1.0 - A) * (vec3(0.0196, 0.0157, 0.0275) + sky(to, smoothstep(0.0, 0.75, dot(rd, to))));
+    vec3 to = v;
+    col += (1.0 - A) * (vec3(0.0196, 0.0157, 0.0275) + sky(to, smoothstep(0.0, 0.75, dot(v0, to))));
   }
 
   // the disk's glare around the hole
@@ -312,12 +374,18 @@ export function createHole(canvas) {
     "uFocal",
     "uDist",
     "uElev",
-    "uRoll",
     "uTime",
     "uShadow",
     "uWin",
     "uGain",
     "uWarp",
+    "uSpin",
+    "uHorizon",
+    "uInner",
+    "uT",
+    "uF",
+    "uR",
+    "uU",
     "uSeed",
     "uOuter",
     "uLo",
@@ -361,7 +429,8 @@ export function createHole(canvas) {
      * @param {number} [s.warp] 0 at rest, 1 while falling through: more of the sky lights up, and
      *   is seen drawn out into arcs round the hole
      * @param {number} s.time seconds
-     * @param {{ lo: number[], mid: number[], hi: number[], seed: number, elev: number, roll: number, outer: number }} s.look
+     * @param {{ lo: number[], mid: number[], hi: number[], seed: number, elev: number, roll: number, outer: number, spin?: number }} s.look
+     *   spin: the hole's, as a fraction of the most it can have (0 .. 1); the gas goes its way round
      */
     draw(s) {
       if (lost) return;
@@ -373,12 +442,22 @@ export function createHole(canvas) {
       gl.uniform1f(U.uFocal, focal);
       gl.uniform1f(U.uDist, s.dist);
       gl.uniform1f(U.uElev, s.look.elev);
-      gl.uniform1f(U.uRoll, s.look.roll);
       gl.uniform1f(U.uTime, s.time % 4000);
       gl.uniform1f(U.uShadow, Math.min(4000, focal * Math.tan(Math.asin(sin))));
       gl.uniform1f(U.uWin, Number.isFinite(s.win) ? s.win : 1e6);
       gl.uniform1f(U.uGain, s.gain);
       gl.uniform1f(U.uWarp, s.warp ?? 0);
+      // the shader follows its rays in the hole run backwards in time, which spins the other way
+      const spin = s.look.spin ?? 0;
+      const a = -0.5 * spin;
+      gl.uniform1f(U.uSpin, a);
+      gl.uniform1f(U.uHorizon, horizon(spin));
+      gl.uniform1f(U.uInner, isco(spin));
+      const fr = frame(s.dist, s.look.elev, s.look.roll, a);
+      gl.uniform4fv(U.uT, fr[0]);
+      gl.uniform4fv(U.uF, fr[1]);
+      gl.uniform4fv(U.uR, fr[2]);
+      gl.uniform4fv(U.uU, fr[3]);
       gl.uniform1f(U.uSeed, s.look.seed);
       gl.uniform1f(U.uOuter, s.look.outer);
       gl.uniform3fv(U.uLo, s.look.lo);

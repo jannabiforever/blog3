@@ -19,7 +19,9 @@ const BODY = "214,207,197";
 const FAINT = "200,195,215";
 
 // Each universe has its own hole: the gas's colours (cool, mid, hot), the sky's seed, how the
-// camera sits (height above the disk, roll) and the disk's size. `ui` marks the selected post.
+// camera sits (height above the disk, roll), the disk's size and how fast the hole spins (as a
+// fraction of the most it can: the faster, the further in the disk reaches and the more the
+// shadow is flattened on the side turning towards the camera). `ui` marks the selected post.
 // In the order of UNIVERSES: physics, math, dev, thoughts.
 export const LOOKS = [
   {
@@ -30,6 +32,7 @@ export const LOOKS = [
     elev: 0.16,
     roll: -0.24,
     outer: 9.5,
+    spin: 0.9,
     ui: "255,168,96",
   },
   {
@@ -40,6 +43,7 @@ export const LOOKS = [
     elev: 0.36,
     roll: 0.2,
     outer: 8.5,
+    spin: 0.6,
     ui: "140,186,255",
   },
   {
@@ -50,6 +54,7 @@ export const LOOKS = [
     elev: 0.08,
     roll: 0.06,
     outer: 10.5,
+    spin: 0.98,
     ui: "112,226,180",
   },
   {
@@ -60,6 +65,7 @@ export const LOOKS = [
     elev: 0.6,
     roll: -0.5,
     outer: 8.0,
+    spin: 0.8,
     ui: "226,150,236",
   },
 ];
@@ -69,7 +75,7 @@ const DIVE = 1.7;
 const DARK = 0.3;
 const RISE = 1.7;
 // the dive ends close over the horizon, where the shadow has swallowed the whole view
-const DEEP = 3;
+const DEEP = 1.8;
 // how far off the next universe's hole is first seen, in resting distances
 const FAR = 3.2;
 
