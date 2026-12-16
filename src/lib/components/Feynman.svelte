@@ -20,7 +20,7 @@
     posts: Post[];
     /** KaTeX HTML from the server: what each kind of vertex stands for, and particle names */
     math: {
-      vertices: Record<string, { name: string[]; term: string; say: string[] }>;
+      vertices: Record<string, { name: string; term: string; say: string[] }>;
       particles: Record<string, string>;
     };
     select?: string | null;
@@ -108,7 +108,7 @@
 <!-- the universes: picking another sends a gluon from the selected post over to its strand -->
 <nav
   aria-label={t("universes")}
-  class="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center sm:bottom-7"
+  class="pointer-events-none absolute inset-x-0 bottom-15 flex justify-center lg:bottom-7"
 >
   <ul class="pointer-events-auto flex gap-1 text-[13px] font-medium">
     {#each UNIVERSES as u, i (u.key)}
