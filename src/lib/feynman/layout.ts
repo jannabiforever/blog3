@@ -1,49 +1,50 @@
-// The Feynman view: every universe is a particle line running forward in time, and every post
-// is a vertex. A propagator joins the post to each universe it is tagged with, so a post with
-// several tags is where those lines interact.
-//
-// Coordinates here are abstract: s runs along time (one step per post, oldest first, lines from
-// 0 to n + 1), q runs across the lines (line k sits at q = k). The engine maps them to pixels.
+// The Feynman view shows one universe at a time as a single particle line (a strand) running
+// forward in time. Its posts are vertices on the strand, one time step apart, oldest first; each
+// sends a photon out to where its title is written. A post that also belongs to other universes
+// sends a gluon toward each of them, and following one carries the view over to that strand.
 
-export interface Vertex {
+export interface StrandPost {
   /** index into the posts given, oldest first */
   post: number;
+  /** time along the strand: 1 for its oldest post, then one step each */
   s: number;
-  q: number;
-  /** where each propagator meets its universe line */
-  legs: { line: number; s: number }[];
+  /** which side of the strand the title hangs on; gluons leave from the other side */
+  side: 1 | -1;
+  /** the other universes this post belongs to */
+  others: number[];
 }
 
-/** How far a one-tag post sits off its line, in line gaps. */
-export const OFF = 0.42;
-/** How much the legs of a many-tag post lean apart: time steps per line gap they cross. */
-export const FAN = 0.3;
-
 /**
- * Vertices for posts given oldest first, each with the universe lines (0..lines-1) it is tagged
- * with. A one-tag post hangs off its line, alternating sides so neighbours never face each other;
- * a many-tag post sits between its lines, its legs leaning at different angles so that two legs
- * going the same way never lie on top of each other.
+ * The posts of one universe (`line`) on its strand, from every post's universes (oldest first).
+ * Titles alternate sides, starting on `first`, so neighbours never face each other, unless
+ * `alternate` is off (a narrow screen, where they all hang on the roomy side).
  */
-export function layout(posts: readonly (readonly number[])[], lines = 4): Vertex[] {
-  const count = Array.from({ length: lines }, () => 0);
-  return posts.map((tags, i) => {
-    const s = i + 1;
-    const own = [...new Set(tags)].filter((l) => l >= 0 && l < lines).sort((a, b) => a - b);
-    if (own.length <= 1) {
-      const line = own[0] ?? lines - 1;
-      // the outer lines hang their posts outward first, where nothing else is drawn
-      const first = line === 0 ? -1 : 1;
-      const side = count[line]++ % 2 === 0 ? first : -first;
-      return { post: i, s, q: line + side * OFF, legs: [{ line, s }] };
-    }
-    const mean = own.reduce((a, b) => a + b, 0) / own.length;
-    // a vertex sitting exactly on a line would read as touching it: move it between two lines
-    const q = Number.isInteger(mean) ? mean + 0.5 : mean;
-    const legs = own.map((line, k) => ({
-      line,
-      s: s + (k - (own.length - 1) / 2) * FAN * Math.abs(line - q),
-    }));
-    return { post: i, s, q, legs };
+export function strand(
+  posts: readonly (readonly number[])[],
+  line: number,
+  alternate = true,
+  first: 1 | -1 = -1,
+): StrandPost[] {
+  const out: StrandPost[] = [];
+  posts.forEach((lines, post) => {
+    if (!lines.includes(line)) return;
+    const side = !alternate ? 1 : out.length % 2 === 0 ? first : (-first as 1 | -1);
+    const others = [...new Set(lines)].filter((l) => l !== line).sort((a, b) => a - b);
+    out.push({ post, s: out.length + 1, side, others });
   });
+  return out;
+}
+
+/** The strand item nearest in time to the given post (by its place among all posts). */
+export function nearest(items: readonly StrandPost[], post: number): number {
+  let best = -1;
+  let bd = Infinity;
+  items.forEach((it, i) => {
+    const d = Math.abs(it.post - post);
+    if (d < bd || (d === bd && it.post > items[best].post)) {
+      bd = d;
+      best = i;
+    }
+  });
+  return best;
 }

@@ -1,16 +1,18 @@
 /* eslint-disable-next-line @typescript-eslint/ban-ts-comment */
 // @ts-nocheck -- canvas drawing code, kept untyped like the Penrose engine.
 //
-// The Feynman view of the home page, drawn in pencil on recycled paper. Each universe is a
-// particle line running forward in time; each post is a vertex joined to its universes' lines by
-// wavy propagators (see layout.ts). When the view appears it is written onto the canvas: the
-// lines run forward in time and every propagator is drawn out from its line as the pencil
-// reaches it, then the vertex is dotted and its title written beside it.
+// The Feynman view of the home page, drawn in pencil on recycled paper. One universe is shown at
+// a time, as a single particle line (a strand) running forward in time; its posts are vertices
+// that each send a photon out to where the title is written (see layout.ts). A post that also
+// belongs to other universes sends a short gluon toward each of them. Following one (or picking
+// another universe) zooms in on the vertex, the gluon reaches far out, and the camera rides its
+// head until it attaches to the other universe's strand, whose posts are then written out from
+// where it landed.
 //
 // Landscape screens run time left to right, portrait ones bottom to top. Nothing moves once the
 // drawing is done, so the loop stops and only input repaints.
 
-import { layout } from "./layout";
+import { nearest, strand } from "./layout";
 
 const FONT = '"Pretendard", system-ui, sans-serif';
 const GRAPHITE = "48,46,52";
@@ -19,18 +21,29 @@ const RED = "190,70,40";
 const LINES = 4;
 // px, for the pencil's own unsteadiness
 const WOBBLE = 0.55;
+// the close-up while riding a gluon
+const CLOSE = 2.3;
+// travel phases, in seconds: zoom in on the vertex, ride the gluon, land and zoom out
+const ZOOM_IN = 0.5;
+const RIDE = 1.15;
+const LAND = 0.8;
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = (f) => (f <= 0 ? 0 : f >= 1 ? 1 : f * f * (3 - 2 * f));
+const mix = (a, b, f) => a + (b - a) * f;
 
 /**
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
  * @param {HTMLCanvasElement} o.paper drawn once per size, under the canvas
- * @param {number} [o.delay] seconds before the pencil starts (the paper is laid down first)
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
  * @param {{ slug: string, title: string, titleEn?: string, date: string, lines: number[] }[]} o.posts oldest first; lines are 0..3
- * @param {(lang: "ko" | "en") => string[]} o.names the universe lines' names
+ * @param {(lang: "ko" | "en") => string[]} o.names the universes' names
  * @param {"ko" | "en"} o.lang
  * @param {string | null} o.select slug to start on (the newest post when null)
+ * @param {number} [o.delay] seconds before the pencil starts (the paper is laid down first)
  * @param {(slug: string) => void} o.onOpen
+ * @param {(line: number) => void} o.onUniverse the strand shown changed
  * @param {(text: string) => void} o.onLive
  */
 export function createFeynman(o) {
@@ -41,11 +54,7 @@ export function createFeynman(o) {
   const ink = inkCv.getContext("2d");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const posts = o.posts;
-  const N = posts.length;
-  const verts = layout(
-    posts.map((p) => p.lines),
-    LINES,
-  );
+  const all = posts.map((p) => p.lines);
   let lang = o.lang;
   let names = o.names(lang);
   const titleOf = (p) => (lang === "en" && p.titleEn) || p.title;
@@ -54,38 +63,47 @@ export function createFeynman(o) {
   let H = 0;
   let d = 1;
   let portrait = false;
-  let step = 100;
-  let gap = 100;
-  let origin = [0, 0];
-  let span = 0; // how much room the time axis has on screen
-  let pan = 0;
-  let panGoal = null;
-  let panMax = 0;
-  let strokes = [];
-  let marks = []; // vertex and leg dots
-  let labels = [];
+  let reachOut = 70; // photon length
+  let span = 0; // room along the time axis on screen
   let grain = null;
-  let end = 0; // when the writing is done
-  let cur = N ? N - 1 : -1;
-  if (o.select) {
-    const i = posts.findIndex((p) => p.slug === o.select);
-    if (i >= 0) cur = i;
-  }
+
+  // the strand on screen, and during a trip the one being travelled to
+  let here = null;
+  let there = null;
+  let trip = null;
+  let trail = null; // the gluon of the last trip, kept where it attached
+  // the camera: the world point at the screen's anchor, and the zoom
+  const cam = { x: 0, y: 0, z: 1 };
+  let slide = null; // an eased pan along the strand
 
   // --- time -----------------------------------------------------------------------
   const t0 = performance.now();
   const delay = o.delay ?? 0;
-  const clock = () => (reduce ? 1e6 : (performance.now() - t0) / 1000 - delay);
+  const clock = () => (performance.now() - t0) / 1000 - delay;
   let selBorn = -1e6;
 
-  // --- geometry -------------------------------------------------------------------
-  /** screen position (before panning) of time s on line coordinate q */
-  const P = (s, q) =>
-    portrait
-      ? [origin[0] + q * gap, origin[1] - s * step]
-      : [origin[0] + s * step, origin[1] + q * gap];
-  const shift = () => (portrait ? [0, pan] : [-pan, 0]);
+  // --- the camera -----------------------------------------------------------------
+  // world: time along +x, the title side along +y. Portrait turns it so time runs up the screen
+  // and titles hang to the right.
+  const anchor = () => (portrait ? [W * 0.3, H * 0.5] : [W * 0.5, H * 0.5]);
+  function toScreen(x, y, c = cam) {
+    const [ax, ay] = anchor();
+    const dx = (x - c.x) * c.z;
+    const dy = (y - c.y) * c.z;
+    return portrait ? [ax + dy, ay - dx] : [ax + dx, ay + dy];
+  }
+  function useCamera(c = cam) {
+    const [ax, ay] = anchor();
+    const z = c.z * d;
+    if (portrait) {
+      // screen = (ax + (y - cy) z, ay - (x - cx) z)
+      ink.setTransform(0, -z, z, 0, d * ax - z * c.y, d * ay + z * c.x);
+    } else {
+      ink.setTransform(z, 0, 0, z, d * ax - z * c.x, d * ay - z * c.y);
+    }
+  }
 
+  // --- layout ---------------------------------------------------------------------
   function resize() {
     const r = stage.getBoundingClientRect();
     W = Math.max(1, r.width);
@@ -99,43 +117,50 @@ export function createFeynman(o) {
     cv.style.height = `${H}px`;
     paintPaper();
     portrait = H > W * 1.1;
-    const n = N + 1;
-    if (portrait) {
-      const top = 96;
-      const bottom = 64;
-      span = H - top - bottom;
-      step = Math.min(150, Math.max(58, span / n));
-      gap = Math.min(88, Math.max(50, W * 0.17));
-      const len = n * step;
-      origin = [W / 2 - 1.5 * gap, H - bottom - Math.max(0, (span - len) / 2)];
-      panMax = Math.max(0, len - span);
-    } else {
-      const left = 104;
-      const right = 56;
-      span = W - left - right;
-      step = Math.min(190, Math.max(76, span / n));
-      gap = Math.min(118, Math.max(64, H * 0.15));
-      const len = n * step;
-      origin = [left + Math.max(0, (span - len) / 2), H / 2 - 1.5 * gap];
-      panMax = Math.max(0, len - span);
+    span = portrait ? H - 170 : W - 200;
+    reachOut = portrait ? 34 : Math.min(84, Math.max(56, H * 0.09));
+    const line = here?.line;
+    const cur = here?.cur ?? -1;
+    if (line !== undefined) {
+      here = makeStrand(line, here.lineAt, here.postsAt, here.s0, cur, [0, 0], here.first);
+      settle(true);
     }
-    pan = cur >= 0 ? centred(cur) : 0;
-    panGoal = null;
+    trip = null;
+    there = null;
+    trail = null;
     makeGrain();
-    build();
-    paint();
   }
 
-  /** the pan that puts post i in the middle of the screen's time axis */
-  function centred(i) {
-    const [x, y] = P(verts[i].s, verts[i].q);
-    const want = portrait ? H / 2 - y : x - W / 2;
-    return clamp(want, 0, panMax);
+  function makeStrand(line, lineAt, postsAt, s0, cur, origin = [0, 0], first = -1) {
+    const items = strand(all, line, !portrait, first);
+    const n = items.length;
+    // as much room as the screen gives each post along the strand, within reason
+    const S = { line, items, lineAt, postsAt, s0, cur, origin, first, step: stepFor(n), n };
+    build(S);
+    return S;
   }
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // where on the strand the camera rests: the whole strand if it fits, else the selected post
+  function rest(S, c = S.cur) {
+    const len = (S.n + 1) * S.step;
+    const x =
+      len <= span
+        ? len / 2
+        : clamp(c >= 0 ? S.items[c].s * S.step : len, span / 2 - 40, len - span / 2 + 40);
+    return { x: S.origin[0] + x, y: S.origin[1], z: 1 };
+  }
+  function panRange(S) {
+    const len = (S.n + 1) * S.step;
+    if (len <= span) return [S.origin[0] + len / 2, S.origin[0] + len / 2];
+    return [S.origin[0] + span / 2 - 40, S.origin[0] + len - span / 2 + 40];
+  }
+  function settle(now) {
+    const r = rest(here);
+    if (now) Object.assign(cam, r);
+    else slide = { from: cam.x, to: r.x, at: clock() };
+  }
 
   // --- the pencil -----------------------------------------------------------------
-  // A seeded random per stroke, so a redraw (resize, language) keeps every line's shape.
   function rng(seed) {
     let a = seed >>> 0;
     return () => {
@@ -149,7 +174,7 @@ export function createFeynman(o) {
 
   /**
    * One pencil stroke along a polyline, drawn as two slightly different passes (a hand never
-   * retraces a line exactly). `from`..`to` is when it is drawn, in seconds of the intro.
+   * retraces a line exactly). `from`..`to` is when it is drawn, in seconds.
    */
   function stroke(pts, seed, from, to, { width = 1.4, alpha = 0.7, color = GRAPHITE } = {}) {
     const R = rng(seed);
@@ -184,11 +209,13 @@ export function createFeynman(o) {
     return { passes, from, to, color };
   }
 
-  function drawStroke(s, T) {
-    const f = s.to <= s.from ? (T >= s.to ? 1 : 0) : clamp((T - s.from) / (s.to - s.from), 0, 1);
-    if (f <= 0) return;
-    // the pencil eases in and out of each line
-    const e = f < 1 ? f * f * (3 - 2 * f) : 1;
+  /** draw a stroke as far as time T has got it, or as far as `upto` (0..1) when given */
+  function drawStroke(s, T, upto) {
+    const f =
+      upto ?? (s.to <= s.from ? (T >= s.to ? 1 : 0) : clamp((T - s.from) / (s.to - s.from), 0, 1));
+    if (f <= 0) return null;
+    const e = upto === undefined ? ease(f) : f;
+    let head = null;
     for (const p of s.passes) {
       const stop = p.L * e;
       ink.beginPath();
@@ -219,7 +246,9 @@ export function createFeynman(o) {
         ink.arc(hx, hy, p.width * 0.9, 0, 6.283);
         ink.fill();
       }
+      head ??= [hx, hy];
     }
+    return head;
   }
 
   const segment = (a, b, every = 3) => {
@@ -231,7 +260,7 @@ export function createFeynman(o) {
     ]);
   };
 
-  /** a photon: a sine wave from a to b with whole half-waves, so it starts and ends on the line */
+  /** a photon: a sine wave from a to b with whole half-waves, so it starts and ends on its points */
   function wave(a, b) {
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
@@ -248,6 +277,26 @@ export function createFeynman(o) {
     });
   }
 
+  /** a gluon: a coil of little loops from a to b */
+  function coil(a, b, r = 3.4, pitch = 8) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const tx = dx / L;
+    const ty = dy / L;
+    const loops = Math.max(2, Math.round(L / pitch));
+    const n = loops * 18;
+    return Array.from({ length: n + 1 }, (_, i) => {
+      const u = i / n;
+      const ph = 6.2832 * loops * u;
+      // fades into a straight start and end so it meets its vertex cleanly
+      const k = Math.min(1, u * loops, (1 - u) * loops);
+      const along = u * L - Math.sin(ph) * r * k;
+      const across = (1 - Math.cos(ph)) * r * k * 0.9;
+      return [a[0] + tx * along - ty * across, a[1] + ty * along + tx * across];
+    });
+  }
+
   /** a loop drawn around the selected vertex, a bit more than once round, as one would by hand */
   function loop(c, r, seed) {
     const R = rng(seed);
@@ -260,157 +309,80 @@ export function createFeynman(o) {
     });
   }
 
-  // --- the drawing, in the order the pencil writes it -------------------------------
-  // the time the pencil running along the lines reaches time step s
-  let lineDur = 1;
-  const reach = (s, k) => 0.12 + k * 0.07 + (clamp(s, 0, N + 1) / (N + 1)) * lineDur;
+  // --- a strand, in the order the pencil writes it ----------------------------------
+  /** where post k's gluon toward its j-th other universe points (unit vector, world) */
+  function stubDir(it, j) {
+    const m = it.others.length;
+    const a = 0.32 + (j - (m - 1) / 2) * 0.8;
+    return [Math.sin(a), -it.side * Math.cos(a)];
+  }
+  const STUB = 74;
 
-  function build() {
-    lineDur = clamp(0.55 + 0.13 * N, 0.9, 1.9);
-    strokes = [];
-    marks = [];
-    // the lines run a little past the first and last post, like legs going off the page
-    for (let k = 0; k < LINES; k++) {
-      const a = P(-0.1, k);
-      const b = P(N + 1.1, k);
-      strokes.push(stroke(segment(a, b), 11 + k * 97, reach(-0.1, k), reach(N + 1.1, k)));
-      // an arrow halfway between each pair of neighbouring vertices on this line
-      const at = [
-        0,
-        ...verts.flatMap((v) => v.legs.filter((l) => l.line === k).map((l) => l.s)),
-        N + 1,
-      ];
-      at.sort((x, y) => x - y);
-      for (let i = 1; i < at.length; i++) {
-        if ((at[i] - at[i - 1]) * step < 44) continue;
-        const m = (at[i] + at[i - 1]) / 2;
-        const [x, y] = P(m, k);
-        const tip = portrait ? [x, y - 4] : [x + 4, y];
-        const back = portrait
-          ? [
-              [x - 4.5, y + 4],
-              [x + 4.5, y + 4],
-            ]
-          : [
-              [x - 4, y - 4.5],
-              [x - 4, y + 4.5],
-            ];
-        const t = reach(m, k);
-        strokes.push(
-          stroke([back[0], tip, back[1]], 7 + k * 31 + i * 13, t, t + 0.12, { width: 1.1 }),
-        );
-      }
+  function build(S) {
+    const [ox, oy] = S.origin;
+    const P = (s, y = 0) => [ox + s * S.step, oy + y];
+    const n = S.n;
+    const dur = clamp(0.5 + 0.13 * n, 0.8, 1.8);
+    // the pencil spreads out from s0 along the strand
+    const when = (s, born) => born + (Math.abs(s - S.s0) / (n + 1)) * dur;
+    S.when = (s) => when(s, S.postsAt);
+    S.strokes = [];
+    S.marks = [];
+    S.stubs = [];
+    const a = -0.3;
+    const b = n + 1.3;
+    const lineFrom = (s) => (S.lineAt === null ? -1e6 : when(s, S.lineAt));
+    // the strand itself, from s0 out to both ends
+    if (S.s0 > a)
+      S.strokes.push(stroke(segment(P(S.s0), P(a)), 11 + S.line * 7, lineFrom(S.s0), lineFrom(a)));
+    if (S.s0 < b)
+      S.strokes.push(stroke(segment(P(S.s0), P(b)), 19 + S.line * 7, lineFrom(S.s0), lineFrom(b)));
+    // an arrow halfway between neighbouring vertices
+    for (let i = 0; i <= n; i++) {
+      const m = i + 0.5;
+      const [x, y] = P(m);
+      const t = lineFrom(m);
+      S.strokes.push(
+        stroke(
+          [
+            [x - 4, y - 4.5],
+            [x + 4, y],
+            [x - 4, y + 4.5],
+          ],
+          7 + S.line * 31 + i * 13,
+          t,
+          t + 0.12,
+          { width: 1.1 },
+        ),
+      );
     }
-    verts.forEach((v, i) => {
-      const c = P(v.s, v.q);
-      let done = 0;
-      v.legs.forEach((l, k) => {
-        const a = P(l.s, l.line);
-        const from = reach(l.s, l.line) + 0.06 + k * 0.05;
-        const to = from + 0.32;
-        strokes.push(stroke(wave(a, c), 1000 + i * 17 + k * 5, from, to, { width: 1.05 }));
-        marks.push({ c: a, r: 2, at: from });
-        done = Math.max(done, to);
+    S.items.forEach((it, i) => {
+      const v = P(it.s);
+      const end = P(it.s, it.side * reachOut);
+      const t = S.when(it.s) + 0.05;
+      S.strokes.push(
+        stroke(wave(v, end), 1000 + it.post * 17 + S.line, t, t + 0.3, { width: 1.05 }),
+      );
+      S.marks.push({ c: v, r: 2.4, at: t, item: -1 });
+      S.marks.push({ c: end, r: 3.3, at: t + 0.3, item: i });
+      it.v = v;
+      it.end = end;
+      it.done = t + 0.3;
+      it.stubs = it.others.map((to, j) => {
+        const [ux, uy] = stubDir(it, j);
+        const tip = [v[0] + ux * STUB, v[1] + uy * STUB];
+        const st = stroke(coil(v, tip), 2000 + it.post * 23 + to, t + 0.12, t + 0.45, { width: 1 });
+        const stub = { to, tip, dir: [ux, uy], stroke: st, at: t + 0.45, item: i };
+        S.stubs.push(stub);
+        return stub;
       });
-      marks.push({ c, r: 3.3, at: done, post: i });
-      v.done = done;
     });
-    end = Math.max(reach(N + 1.1, LINES - 1), ...verts.map((v) => v.done + 0.5));
-    placeLabels();
+    placeLabels(S);
   }
 
   // --- labels ---------------------------------------------------------------------
   const TITLE = `500 13px ${FONT}`;
   const DATE = `400 10.5px ${FONT}`;
-
-  /**
-   * Every post's title and date beside its vertex where there is room: the selected one first,
-   * then newest to oldest; a label that would cover another, or a vertex, is left out.
-   */
-  function placeLabels() {
-    labels = [];
-    if (!N) return;
-    const dots = verts.map((v) => P(v.s, v.q));
-    // points along every propagator: a label covering one would cut it
-    const along = verts.flatMap((v, i) =>
-      v.legs.flatMap((l) => {
-        const a = P(l.s, l.line);
-        return Array.from({ length: 9 }, (_, k) => [
-          a[0] + ((dots[i][0] - a[0]) * k) / 8,
-          a[1] + ((dots[i][1] - a[1]) * k) / 8,
-        ]);
-      }),
-    );
-    const boxes = [];
-    const order = [cur, ...verts.map((_, i) => N - 1 - i).filter((i) => i !== cur)].filter(
-      (i) => i >= 0,
-    );
-    for (const i of order) {
-      const v = verts[i];
-      const [x, y] = dots[i];
-      ink.font = TITLE;
-      // a narrow screen wraps a long title rather than run it off the edge
-      const rows = wrap(titleOf(posts[i]), portrait ? W * 0.44 : 300);
-      const tw = Math.max(...rows.map((r) => ink.measureText(r).width));
-      ink.font = DATE;
-      const w = Math.max(tw, ink.measureText(posts[i].date).width);
-      const h = rows.length * 17 + 12;
-      const line = v.legs[0].line;
-      // a one-tag post's label goes on the side away from its line
-      const away = v.legs.length === 1 ? Math.sign(v.q - line) : 0;
-      const corners = [
-        [x + 10, y - h - 6],
-        [x + 10, y + 6],
-        [x - 10 - w, y - h - 6],
-        [x - 10 - w, y + 6],
-      ];
-      const sides = portrait
-        ? [
-            [x + 11, y - h / 2],
-            [x - 11 - w, y - h / 2],
-            [x - w / 2, y - 12 - h],
-            [x - w / 2, y + 12],
-          ]
-        : away < 0
-          ? [
-              [x - w / 2, y - 12 - h],
-              [x + 11, y - h / 2],
-              [x - w / 2, y + 12],
-            ]
-          : away > 0
-            ? [
-                [x - w / 2, y + 12],
-                [x + 11, y - h / 2],
-                [x - w / 2, y - 12 - h],
-              ]
-            : [
-                [x + 12, y - h / 2],
-                [x - 12 - w, y - h / 2],
-                [x - w / 2, y - 12 - h],
-                [x - w / 2, y + 12],
-              ];
-      // the across-time axis doesn't pan, so a label must fit on screen along it
-      const cands = [...sides, ...corners].map(([bx, by]) =>
-        portrait ? [clamp(bx, 8, W - 8 - w), by] : [bx, clamp(by, 8, H - 8 - h)],
-      );
-      const free = (bx, by) =>
-        !boxes.some(
-          (b) => bx < b.x + b.w + 8 && bx + w + 8 > b.x && by < b.y + b.h && by + h > b.y,
-        ) &&
-        !dots.some(
-          (p, j) =>
-            j !== i && p[0] > bx - 6 && p[0] < bx + w + 6 && p[1] > by - 6 && p[1] < by + h + 6,
-        ) &&
-        !along.some(
-          (p) => p[0] > bx - 7 && p[0] < bx + w + 7 && p[1] > by - 5 && p[1] < by + h + 5,
-        );
-      const spot = cands.find(([bx, by]) => free(bx, by)) ?? (i === cur ? cands[0] : null);
-      if (!spot) continue;
-      const box = { x: spot[0], y: spot[1], w, h, i, rows };
-      boxes.push(box);
-      labels.push(box);
-    }
-  }
 
   /** a title broken into rows no wider than max (in the title font, which must be set) */
   function wrap(text, max) {
@@ -427,51 +399,106 @@ export function createFeynman(o) {
     return rows;
   }
 
-  function drawLabels(T) {
-    for (const b of labels) {
-      const v = verts[b.i];
-      const from = v.done + 0.02;
-      const f = clamp((T - from) / 0.4, 0, 1);
+  // Titles sit just past their photon, in screen orientation (offsets from the photon's end).
+  // Neighbours on one side are two steps apart, so a title may be nearly that wide.
+  function placeLabels(S) {
+    S.labels = S.items.map((it, i) => {
+      ink.font = TITLE;
+      const rows = wrap(titleOf(posts[it.post]), portrait ? W * 0.6 : S.step * 2 - 28);
+      const tw = Math.max(...rows.map((r) => ink.measureText(r).width));
+      ink.font = DATE;
+      const w = Math.max(tw, ink.measureText(posts[it.post].date).width);
+      const h = rows.length * 17 + 12;
+      const dx = portrait ? 10 : -w / 2;
+      const dy = portrait ? -h / 2 : it.side < 0 ? -9 - h : 9;
+      return { i, rows, w, h, dx, dy };
+    });
+  }
+
+  function drawLabels(S, T) {
+    const z = cam.z;
+    for (const b of S.labels) {
+      const it = S.items[b.i];
+      const f = clamp((T - it.done - 0.02) / 0.4, 0, 1);
       if (f <= 0) continue;
-      const sel = b.i === cur;
+      const sel = b.i === S.cur;
+      const [sx, sy] = toScreen(...it.end);
       ink.save();
-      // the lines stop short of the words, as they would around handwriting
+      ink.setTransform(z * d, 0, 0, z * d, sx * d, sy * d);
+      // the strand stops short of the words, as it would around handwriting
       ink.globalCompositeOperation = "destination-out";
       ink.fillStyle = "rgba(0,0,0,.92)";
-      ink.fillRect(b.x - 5, b.y - 3, (b.w + 10) * f, b.h + 4);
+      ink.fillRect(b.dx - 5, b.dy - 3, (b.w + 10) * f, b.h + 4);
       ink.globalCompositeOperation = "source-over";
       // written left to right
       ink.beginPath();
-      ink.rect(b.x - 2, b.y - 4, (b.w + 6) * f, b.h + 8);
+      ink.rect(b.dx - 2, b.dy - 4, (b.w + 6) * f, b.h + 8);
       ink.clip();
       ink.textBaseline = "top";
       ink.font = TITLE;
       ink.fillStyle = sel ? "rgba(26,24,30,.95)" : "rgba(48,46,52,.74)";
-      b.rows.forEach((r, k) => ink.fillText(r, b.x, b.y + k * 17));
+      b.rows.forEach((r, k) => ink.fillText(r, b.dx, b.dy + k * 17));
       ink.font = DATE;
       ink.fillStyle = sel ? `rgba(${RED},.9)` : "rgba(70,66,70,.55)";
-      ink.fillText(posts[b.i].date, b.x, b.y + b.rows.length * 17);
+      ink.fillText(posts[it.post].date, b.dx, b.dy + b.rows.length * 17);
       ink.restore();
     }
   }
 
-  function drawNames(T) {
-    ink.font = `500 12px ${FONT}`;
+  /** small names at the gluons' tips, and the strand's own name at its start */
+  function drawNames(S, T, skip) {
+    const z = cam.z;
+    ink.save();
     ink.textBaseline = "middle";
-    for (let k = 0; k < LINES; k++) {
-      const f = clamp((T - k * 0.07) / 0.35, 0, 1);
+    for (const st of S.stubs) {
+      if (st === skip) continue;
+      const f = clamp((T - st.at) / 0.3, 0, 1);
       if (f <= 0) continue;
-      const [x, y] = P(-0.1, k);
-      const w = ink.measureText(names[k]).width;
-      const bx = portrait ? x - w / 2 : x - 14 - w;
-      const by = portrait ? y + 20 : y;
-      ink.save();
+      const [sx, sy] = toScreen(st.tip[0] + st.dir[0] * 10, st.tip[1] + st.dir[1] * 10);
+      ink.setTransform(z * d, 0, 0, z * d, sx * d, sy * d);
+      ink.font = `500 11px ${FONT}`;
+      const w = ink.measureText(names[st.to]).width;
+      ink.globalAlpha = f;
+      ink.fillStyle = "rgba(60,56,62,.62)";
+      ink.fillText(names[st.to], -w / 2, 0);
+    }
+    const f = clamp((T - (S.lineAt ?? -1e6)) / 0.35, 0, 1);
+    if (f > 0) {
+      const [sx, sy] = toScreen(S.origin[0] - 0.3 * S.step, S.origin[1]);
+      ink.setTransform(z * d, 0, 0, z * d, sx * d, sy * d);
+      ink.font = `600 14px ${FONT}`;
+      const w = ink.measureText(names[S.line]).width;
+      ink.globalAlpha = f;
+      ink.fillStyle = "rgba(40,38,44,.82)";
+      // on a phone the topic buttons below already name it
+      if (!portrait) ink.fillText(names[S.line], -w - 14, 0);
+    }
+    ink.restore();
+  }
+
+  function drawStrand(S, T, skip) {
+    useCamera();
+    for (const s of S.strokes) drawStroke(s, T);
+    for (const st of S.stubs) if (st !== skip) drawStroke(st.stroke, T);
+    for (const m of S.marks) {
+      if (T < m.at) continue;
+      const sel = m.item >= 0 && m.item === S.cur;
+      ink.fillStyle = sel ? `rgba(${RED},.95)` : `rgba(${GRAPHITE},.8)`;
       ink.beginPath();
-      ink.rect(bx - 2, by - 10, (w + 4) * f, 20);
-      ink.clip();
-      ink.fillStyle = "rgba(60,56,62,.7)";
-      ink.fillText(names[k], bx, by);
-      ink.restore();
+      ink.arc(m.c[0], m.c[1], m.r, 0, 6.283);
+      ink.fill();
+    }
+    if (S.cur >= 0 && S === here && !trip) {
+      const it = S.items[S.cur];
+      const from = Math.max(it.done, selBorn);
+      drawStroke(
+        stroke(loop(it.end, 11, 7 + it.post), 5 + it.post, from, from + 0.3, {
+          color: RED,
+          width: 1.3,
+          alpha: 0.8,
+        }),
+        T,
+      );
     }
   }
 
@@ -599,38 +626,62 @@ export function createFeynman(o) {
     grain.setTransform(new DOMMatrix().scale(1 / d));
   }
 
+  /** where the camera is during a trip, and how far the gluon has reached (0..1) */
+  function tripAt(T) {
+    const τ = T - trip.start;
+    const close = { x: trip.from[0], y: trip.from[1], z: CLOSE };
+    if (τ < ZOOM_IN) {
+      const f = ease(τ / ZOOM_IN);
+      return {
+        c: {
+          x: mix(trip.cam.x, close.x, f),
+          y: mix(trip.cam.y, close.y, f),
+          z: mix(trip.cam.z, CLOSE, f),
+        },
+        u: 0,
+      };
+    }
+    if (τ < ZOOM_IN + RIDE) {
+      const u = ease((τ - ZOOM_IN) / RIDE);
+      // pulled back a little mid-flight, so the distance reads
+      const z = CLOSE - 0.8 * Math.sin(Math.PI * u);
+      return {
+        c: { x: mix(trip.from[0], trip.land[0], u), y: mix(trip.from[1], trip.land[1], u), z },
+        u,
+      };
+    }
+    const g = ease((τ - ZOOM_IN - RIDE) / LAND);
+    const r = trip.rest;
+    return {
+      c: { x: mix(trip.land[0], r.x, g), y: mix(trip.land[1], r.y, g), z: mix(CLOSE, r.z, g) },
+      u: 1,
+    };
+  }
+
   function paint() {
     const T = clock();
-    ink.setTransform(d, 0, 0, d, 0, 0);
-    ink.clearRect(0, 0, W, H);
+    let reach = 1;
+    if (trip) {
+      const at = tripAt(T);
+      Object.assign(cam, at.c);
+      reach = at.u;
+      if (T - trip.start >= ZOOM_IN + RIDE + LAND) finishTrip();
+    } else if (slide) {
+      const f = ease((T - slide.at) / 0.45);
+      cam.x = mix(slide.from, slide.to, f);
+      if (f >= 1) slide = null;
+    }
+    ink.setTransform(1, 0, 0, 1, 0, 0);
+    ink.clearRect(0, 0, inkCv.width, inkCv.height);
     ink.lineCap = "round";
     ink.lineJoin = "round";
-    const [ox, oy] = shift();
-    ink.save();
-    ink.translate(ox, oy);
-    for (const s of strokes) drawStroke(s, T);
-    for (const m of marks) {
-      if (T < m.at) continue;
-      const sel = m.post === cur && m.post !== undefined;
-      ink.fillStyle = sel ? `rgba(${RED},.95)` : `rgba(${GRAPHITE},.8)`;
-      ink.beginPath();
-      ink.arc(m.c[0], m.c[1], m.r, 0, 6.283);
-      ink.fill();
-    }
-    if (cur >= 0) {
-      const v = verts[cur];
-      const c = P(v.s, v.q);
-      const from = Math.max(v.done, selBorn);
-      drawStroke(
-        stroke(loop(c, 11, 7 + cur), 5 + cur, from, from + 0.3, {
-          color: RED,
-          width: 1.3,
-          alpha: 0.8,
-        }),
-        T,
-      );
-    }
-    ink.restore();
+    const skipHere = trip?.stub ?? null;
+    const skipThere = trail?.skip ?? null;
+    if (here) drawStrand(here, T, trip ? skipHere : skipThere);
+    if (there) drawStrand(there, T, trip?.skip);
+    useCamera();
+    if (trail && !trip) drawStroke(trail.stroke, T, 1);
+    if (trip) drawStroke(trip.glu, T, reach);
     // paper grain lifts graphite off at random, the texture of a pencil line
     ink.save();
     ink.setTransform(1, 0, 0, 1, 0, 0);
@@ -638,77 +689,162 @@ export function createFeynman(o) {
     ink.fillStyle = grain;
     ink.fillRect(0, 0, inkCv.width, inkCv.height);
     ink.restore();
-    drawNames(T - 0);
-    ink.save();
-    ink.translate(ox, oy);
-    drawLabels(T);
-    ink.restore();
+    for (const S of [here, there]) {
+      if (!S) continue;
+      drawNames(S, T, S === here ? (trip ? skipHere : skipThere) : trip?.skip);
+      drawLabels(S, T);
+    }
 
     main.setTransform(1, 0, 0, 1, 0, 0);
     main.clearRect(0, 0, cv.width, cv.height);
     main.drawImage(inkCv, 0, 0);
   }
 
-  // --- loop: only while something is being written or the view is sliding ----------
+  // --- trips between strands ------------------------------------------------------
+  /**
+   * Leave for universe `to`: along the given gluon of a post that belongs there too, or else
+   * from the selected post. The other strand waits where the gluon is heading, already drawn;
+   * its posts are written out from where the gluon attaches.
+   */
+  function go(to, stub = null) {
+    if (trip || !here || to === here.line || to < 0 || to >= LINES) return;
+    const T = clock();
+    const S = here;
+    const it = stub ? S.items[stub.item] : S.cur >= 0 ? S.items[S.cur] : null;
+    const from = it ? it.v : [S.origin[0] + ((S.n + 1) * S.step) / 2, S.origin[1]];
+    // Straight out from the side away from this post's title. The other strand's titles are
+    // set so the one it lands on hangs away from the gluon, which stays drawn there. On a
+    // portrait screen the titles all hang right, so it leaves up and to the right and stays
+    // on the other strand's left, its gluon side.
+    const away = -(it?.side ?? -1);
+    const dir = portrait ? [0.6, 0.8] : [0, away];
+    const far = Math.max(W, H) * 1.25;
+    const land = [from[0] + dir[0] * far, from[1] + dir[1] * far];
+    const items = strand(all, to, !portrait);
+    const post = it ? it.post : posts.length - 1;
+    let j = items.findIndex((x) => x.post === post);
+    if (j < 0) j = nearest(items, post);
+    const first = j >= 0 && j % 2 === 1 ? -away : away;
+    const sj = j >= 0 ? items[j].s : (items.length + 1) / 2;
+    const stepB = stepFor(items.length);
+    const landAt = T + (reduce ? 0 : ZOOM_IN + RIDE);
+    const B = makeStrand(to, null, landAt, sj, j, [land[0] - sj * stepB, land[1]], first);
+    o.onUniverse(to);
+    if (j >= 0)
+      o.onLive(`${names[to]}: ${titleOf(posts[B.items[j].post])}, ${posts[B.items[j].post].date}`);
+    else o.onLive(names[to]);
+    if (reduce) {
+      here = B;
+      trail = null;
+      settle(true);
+      kick();
+      return;
+    }
+    // the landing post's own gluon back toward where it came from is this one
+    const skip = j >= 0 ? (B.items[j].stubs.find((st) => st.to === S.line) ?? null) : null;
+    there = B;
+    trip = {
+      start: T,
+      from,
+      land,
+      stub,
+      skip,
+      cam: { ...cam },
+      rest: rest(B),
+      glu: stroke(coil(from, land), 4000 + to * 7 + (it?.post ?? 0), 0, 1, { width: 1.3 }),
+    };
+    slide = null;
+    kick();
+  }
+
+  function finishTrip() {
+    here = there;
+    there = null;
+    trail = { stroke: trip.glu, skip: trip.skip };
+    trip = null;
+    Object.assign(cam, rest(here));
+  }
+
+  function stepFor(n) {
+    return portrait
+      ? Math.min(130, Math.max(70, span / Math.max(2, n + 1)))
+      : Math.min(230, Math.max(110, span / Math.max(2, n + 1)));
+  }
+
+  // --- loop: only while something is being written or moving -----------------------
   let raf = 0;
   let alive = true;
   function kick() {
     if (!raf && alive) raf = requestAnimationFrame(frame);
   }
+  function busy(T) {
+    if (trip || slide) return true;
+    if (T < selBorn + 0.35) return true;
+    if (!here) return false;
+    const last = Math.max(here.postsAt ?? 0, here.lineAt ?? -1e6) + 2.6;
+    return T < last;
+  }
   function frame() {
     raf = 0;
-    if (panGoal !== null) {
-      pan += (panGoal - pan) * 0.2;
-      if (Math.abs(panGoal - pan) < 0.5) {
-        pan = panGoal;
-        panGoal = null;
-      }
-    }
     paint();
-    const T = clock();
-    if (T < end || T < selBorn + 0.35 || panGoal !== null) kick();
+    if (busy(clock())) kick();
   }
 
   // --- input ----------------------------------------------------------------------
   function select(i) {
-    if (i < 0 || i >= N || i === cur) return;
-    cur = i;
+    const S = here;
+    if (!S || trip || i < 0 || i >= S.n || i === S.cur) return;
+    S.cur = i;
     selBorn = clock();
-    placeLabels();
-    const c = centred(i);
-    const [x, y] = P(verts[i].s, verts[i].q);
-    const at = portrait ? y + pan : x - pan;
+    const it = S.items[i];
+    const [x, y] = toScreen(...it.v);
+    const at = portrait ? y : x;
     const size = portrait ? H : W;
-    if (at < size * 0.2 || at > size * 0.8) panGoal = reduce ? null : c;
-    if (reduce) pan = c;
-    o.onLive(`${titleOf(posts[i])}, ${posts[i].date}`);
+    if (at < size * 0.18 || at > size * 0.82) {
+      const [lo, hi] = panRange(S);
+      const to = clamp(it.v[0], lo, hi);
+      if (reduce) cam.x = to;
+      else slide = { from: cam.x, to, at: clock() };
+    }
+    o.onLive(`${titleOf(posts[it.post])}, ${posts[it.post].date}`);
     kick();
   }
 
   function hit(px, py) {
-    const [ox, oy] = shift();
-    let best = -1;
+    const S = here;
+    if (!S || trip) return null;
+    let best = null;
     let bd = 22;
-    verts.forEach((v, i) => {
-      const [x, y] = P(v.s, v.q);
-      const dd = Math.hypot(x + ox - px, y + oy - py);
-      if (dd < bd) {
+    const near = (pt, r, what) => {
+      const [x, y] = toScreen(...pt);
+      const dd = Math.hypot(x - px, y - py);
+      if (dd < Math.min(bd, r)) {
         bd = dd;
-        best = i;
+        best = what;
       }
+    };
+    S.items.forEach((it, i) => {
+      near(it.end, 22, { item: i });
+      near(it.v, 16, { item: i });
     });
-    if (best >= 0) return best;
-    // a written label is as good as its vertex
-    for (const b of labels) {
-      if (
-        px >= b.x + ox - 4 &&
-        px <= b.x + ox + b.w + 4 &&
-        py >= b.y + oy - 4 &&
-        py <= b.y + oy + b.h + 4
-      )
-        return b.i;
+    for (const st of S.stubs) {
+      if (st === trail?.skip) continue;
+      near(st.tip, 26, { stub: st });
+      near([st.tip[0] + st.dir[0] * 12, st.tip[1] + st.dir[1] * 12], 26, { stub: st });
     }
-    return -1;
+    if (best) return best;
+    // a written title is as good as its vertex
+    for (const b of S.labels) {
+      const [sx, sy] = toScreen(...S.items[b.i].end);
+      if (
+        px >= sx + b.dx - 4 &&
+        px <= sx + b.dx + b.w + 4 &&
+        py >= sy + b.dy - 4 &&
+        py <= sy + b.dy + b.h + 4
+      )
+        return { item: b.i };
+    }
+    return null;
   }
 
   let down = null;
@@ -718,21 +854,25 @@ export function createFeynman(o) {
   };
   function onDown(e) {
     const [x, y] = local(e);
-    down = { x, y, pan, moved: false, id: e.pointerId };
+    down = { x, y, cam: cam.x, moved: false };
     stage.setPointerCapture?.(e.pointerId);
   }
   function onMove(e) {
     const [x, y] = local(e);
     if (!down) {
-      stage.style.cursor = hit(x, y) >= 0 ? "pointer" : panMax > 0 ? "grab" : "default";
+      const h = hit(x, y);
+      const [lo, hi] = here ? panRange(here) : [0, 0];
+      stage.style.cursor = h ? "pointer" : hi > lo ? "grab" : "default";
       return;
     }
     const dx = x - down.x;
     const dy = y - down.y;
     if (!down.moved && Math.hypot(dx, dy) < 6) return;
     down.moved = true;
-    panGoal = null;
-    pan = clamp(down.pan + (portrait ? dy : -dx), 0, panMax);
+    if (trip || !here) return;
+    slide = null;
+    const [lo, hi] = panRange(here);
+    cam.x = clamp(down.cam + (portrait ? dy : -dx) / cam.z, lo, hi);
     kick();
   }
   function onUp(e) {
@@ -740,45 +880,66 @@ export function createFeynman(o) {
     const was = down;
     down = null;
     if (was.moved || e.type === "pointercancel") return;
-    const i = hit(...local(e));
-    if (i < 0) return;
-    if (i === cur) o.onOpen(posts[i].slug);
-    else select(i);
+    const h = hit(...local(e));
+    if (!h) return;
+    if (h.stub) go(h.stub.to, h.stub);
+    else if (h.item === here.cur) o.onOpen(posts[here.items[h.item].post].slug);
+    else select(h.item);
   }
   function onWheel(e) {
-    if (panMax <= 0) return;
+    if (!here || trip) return;
+    const [lo, hi] = panRange(here);
+    if (hi <= lo) return;
     e.preventDefault();
     const delta = portrait
       ? -e.deltaY
       : Math.abs(e.deltaX) > Math.abs(e.deltaY)
         ? e.deltaX
         : e.deltaY;
-    panGoal = null;
-    pan = clamp(pan + delta, 0, panMax);
+    slide = null;
+    cam.x = clamp(cam.x + delta, lo, hi);
     kick();
   }
   function onKey(e) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const tag = e.target?.tagName;
+    if (e.metaKey || e.ctrlKey || e.altKey || !here) return;
+    const t = e.target;
     if (
-      tag === "INPUT" ||
-      tag === "TEXTAREA" ||
-      tag === "BUTTON" ||
-      tag === "A" ||
-      e.target?.closest?.("dialog")
+      t?.tagName === "INPUT" ||
+      t?.tagName === "TEXTAREA" ||
+      t?.tagName === "BUTTON" ||
+      t?.tagName === "A" ||
+      t?.closest?.("dialog")
     )
       return;
-    if (e.key === "ArrowRight" || e.key === "ArrowUp") select(Math.min(N - 1, cur + 1));
-    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") select(Math.max(0, cur - 1));
-    else if (e.key === "Enter" && cur >= 0) o.onOpen(posts[cur].slug);
+    const next = portrait ? "ArrowUp" : "ArrowRight";
+    const prev = portrait ? "ArrowDown" : "ArrowLeft";
+    if (e.key === next) select(Math.min(here.n - 1, here.cur + 1));
+    else if (e.key === prev) select(Math.max(0, here.cur - 1));
+    else if (e.key === "Enter" && here.cur >= 0) o.onOpen(posts[here.items[here.cur].post].slug);
+    else if (/^[1-4]$/.test(e.key)) go(Number(e.key) - 1);
     else return;
     e.preventDefault();
   }
+
+  // --- start ----------------------------------------------------------------------
+  const startPost = (() => {
+    const i = o.select ? posts.findIndex((p) => p.slug === o.select) : -1;
+    return i >= 0 ? i : posts.length - 1;
+  })();
+  const startLine = startPost >= 0 ? (posts[startPost].lines[0] ?? 0) : 0;
 
   const ro = new ResizeObserver(() => {
     resize();
     kick();
   });
+  resize();
+  {
+    const items = strand(all, startLine, !portrait);
+    const cur = items.findIndex((x) => x.post === startPost);
+    const start = reduce ? -1e6 : 0;
+    here = makeStrand(startLine, start, start + 0.12, -0.3, cur);
+    settle(true);
+  }
   ro.observe(stage);
   stage.addEventListener("pointerdown", onDown);
   stage.addEventListener("pointermove", onMove);
@@ -786,15 +947,22 @@ export function createFeynman(o) {
   stage.addEventListener("pointercancel", onUp);
   stage.addEventListener("wheel", onWheel, { passive: false });
   addEventListener("keydown", onKey);
-  resize();
-  if (cur >= 0) o.onLive(`${titleOf(posts[cur])}, ${posts[cur].date}`);
+  o.onUniverse(startLine);
+  if (here.cur >= 0) {
+    const p = posts[here.items[here.cur].post];
+    o.onLive(`${names[startLine]}: ${titleOf(p)}, ${p.date}`);
+  }
   kick();
 
   return {
+    /** go to another universe, from the selected post */
+    goTo(line) {
+      go(line);
+    },
     setLang(l) {
       lang = l;
       names = o.names(l);
-      placeLabels();
+      for (const S of [here, there]) if (S) placeLabels(S);
       kick();
     },
     destroy() {

@@ -24,6 +24,7 @@
   let stage: HTMLDivElement;
   let engine: ReturnType<typeof createFeynman> | null = null;
   let liveText = $state("");
+  let line = $state(-1);
 
   $effect(() => {
     const e = untrack(() =>
@@ -44,6 +45,7 @@
         lang: i18n.lang,
         select,
         onOpen,
+        onUniverse: (l: number) => (line = l),
         onLive: (text: string) => (liveText = text),
       }),
     );
@@ -78,4 +80,24 @@
   ></canvas>
   <canvas bind:this={canvas} class="relative block"></canvas>
 </div>
+<!-- the universes: picking another sends a gluon from the selected post over to its strand -->
+<nav
+  aria-label={t("universes")}
+  class="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center sm:bottom-7"
+>
+  <ul class="pointer-events-auto flex gap-1 text-[13px] font-medium">
+    {#each UNIVERSES as u, i (u.key)}
+      <li>
+        <button
+          type="button"
+          aria-pressed={line === i}
+          onclick={() => engine?.goTo(i)}
+          class="rounded-full px-3 py-1.5 text-[rgba(56,52,58,.6)] transition-colors hover:text-[#1c1a1f] aria-pressed:text-[#be4628]"
+        >
+          {u[i18n.lang]}
+        </button>
+      </li>
+    {/each}
+  </ul>
+</nav>
 <p class="sr-only" aria-live="polite">{liveText}</p>

@@ -1,59 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { FAN, OFF, layout } from "./layout";
+import { nearest, strand } from "./layout";
 
-describe("feynman layout", () => {
-  it("puts posts one time step apart, oldest first", () => {
-    expect(layout([[0], [1], [2]]).map((v) => v.s)).toEqual([1, 2, 3]);
-  });
+const POSTS = [[0], [1, 0], [2], [0, 2, 3], [3]];
 
-  it("hangs one-tag posts off their line, alternating sides", () => {
-    const v = layout([[1], [1], [1]]);
-    expect(v.map((x) => x.q)).toEqual([1 + OFF, 1 - OFF, 1 + OFF]);
-    expect(v[0].legs).toEqual([{ line: 1, s: 1 }]);
-  });
-
-  it("hangs the outer lines' first post outward", () => {
-    expect(layout([[0]])[0].q).toBe(-OFF);
-    expect(layout([[3]])[0].q).toBe(3 + OFF);
-  });
-
-  it("joins a many-tag post to each of its lines, legs leaning apart", () => {
-    const [v] = layout([[2, 0]]);
-    expect(v.q).toBe(1.5);
-    expect(v.legs).toEqual([
-      { line: 0, s: 1 - (FAN / 2) * 1.5 },
-      { line: 2, s: 1 + (FAN / 2) * 0.5 },
+describe("feynman strand", () => {
+  it("keeps only the universe's posts, one time step apart, oldest first", () => {
+    expect(strand(POSTS, 0).map((p) => [p.post, p.s])).toEqual([
+      [0, 1],
+      [1, 2],
+      [3, 3],
     ]);
   });
 
-  it("never lays two legs on top of each other", () => {
-    for (const tags of [
-      [0, 1, 2],
-      [1, 2, 3],
-      [0, 1, 2, 3],
-      [0, 1, 3],
-    ]) {
-      const [v] = layout([tags]);
-      const dirs = v.legs.map((l) => Math.atan2(l.line - v.q, l.s - v.s).toFixed(6));
-      expect(new Set(dirs).size).toBe(v.legs.length);
-    }
+  it("lists the other universes a post belongs to", () => {
+    expect(strand(POSTS, 0).map((p) => p.others)).toEqual([[], [1], [2, 3]]);
   });
 
-  it("never sits a vertex on a line", () => {
-    for (const tags of [
-      [0, 2],
-      [1, 3],
-      [0, 1, 2],
-      [1, 2, 3],
-      [0, 1, 2, 3],
-    ]) {
-      expect(Number.isInteger(layout([tags])[0].q)).toBe(false);
-    }
+  it("alternates title sides, or keeps them on one side", () => {
+    expect(strand(POSTS, 0).map((p) => p.side)).toEqual([-1, 1, -1]);
+    expect(strand(POSTS, 0, true, 1).map((p) => p.side)).toEqual([1, -1, 1]);
+    expect(strand(POSTS, 0, false).map((p) => p.side)).toEqual([1, 1, 1]);
   });
 
-  it("keeps earlier vertices where they were when a newer post is added", () => {
-    const a = layout([[0], [1, 2], [3], [0]]);
-    const b = layout([[0], [1, 2], [3], [0], [2]]);
-    expect(b.slice(0, 4)).toEqual(a);
+  it("leaves a universe without posts empty", () => {
+    expect(strand([[0], [0]], 2)).toEqual([]);
+  });
+
+  it("keeps earlier posts where they were when a newer one is added", () => {
+    expect(strand([...POSTS, [0]], 0).slice(0, 3)).toEqual(strand(POSTS, 0));
+  });
+
+  it("finds the post nearest in time, the newer on a tie", () => {
+    const items = strand(POSTS, 2); // posts 2 and 3
+    expect(nearest(items, 0)).toBe(0);
+    expect(nearest(items, 4)).toBe(1);
+    expect(nearest(strand([[0], [1], [0]], 0), 1)).toBe(1);
+    expect(nearest([], 1)).toBe(-1);
   });
 });
