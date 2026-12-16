@@ -683,10 +683,12 @@ export function createFeynman(o) {
     if (trail && !trip) {
       drawStroke(trail.stroke, T, 1);
       drawTree(trail.tree, 1);
+      drawMath(trail.math, 1);
     }
     if (trip) {
       drawStroke(trip.glu, T, reach);
       drawTree(trip.tree, reach);
+      drawMath(trip.math, reach);
     }
     // paper grain lifts graphite off at random, the texture of a pencil line
     ink.save();
@@ -759,6 +761,7 @@ export function createFeynman(o) {
       rest: rest(B),
       glu: stroke(coil(from, land), 4000 + to * 7 + (it?.post ?? 0), 0, 1, { width: 1.3 }),
       tree: tree(from, land, 4100 + to * 7 + (it?.post ?? 0)),
+      math: blackboard(from, land, 4200 + to * 7 + (it?.post ?? 0)),
     };
     slide = null;
     kick();
@@ -824,6 +827,169 @@ export function createFeynman(o) {
     return stroke([p(5.5, 2.5), p(3, 0), p(5.5, -2.5)], seed, 0, 1, { width: 1 });
   }
 
+  // --- the working behind it ----------------------------------------------------------
+  // While the branches grow, the sums they stand for are written faintly beside them: the path
+  // integral for the amplitude and the SU(2) algebra its gluons carry. `^{}` raises, `_{}`
+  // lowers (right after a raise it stacks under it), `\m{a b; c d}` is a 2x2 matrix.
+  const EQUATIONS = [
+    "⟨f|i⟩ = ∫𝒟ψ̄ 𝒟ψ 𝒟A e^{ i∫d⁴x ℒ[ψ̄, ψ, A]}",
+    "ℒ = ψ̄(iγ^{μ}D_{μ} − m)ψ − ¼ F^{a}_{μν}F^{aμν}",
+    "D_{μ} = ∂_{μ} − ig A^{a}_{μ} T^{a}",
+    "T^{a} = ½ σ^{a},   [T^{a}, T^{b}] = iε^{abc}T^{c}",
+    "σ^{1} = \\m{0 1; 1 0}   σ^{2} = \\m{0 −i; i 0}   σ^{3} = \\m{1 0; 0 −1}",
+    "F^{a}_{μν} = ∂_{μ}A^{a}_{ν} − ∂_{ν}A^{a}_{μ} + g ε^{abc}A^{b}_{μ}A^{c}_{ν}",
+    "Tr(T^{a}T^{b}) = ½ δ^{ab},   T^{a}T^{a} = ¾ 𝟙",
+    "Z[J] = ∫𝒟A e^{ iS[A] + i∫J·A}",
+  ];
+  const MATH = (px) =>
+    `italic 400 ${px}px "Times New Roman", "STIX Two Math", "Cambria Math", serif`;
+
+  /** split an equation into runs: [text, kind] with kind "", "^", "_" or "m" (matrix rows) */
+  function runs(eq) {
+    const out = [];
+    let buf = "";
+    for (let i = 0; i < eq.length; ) {
+      const two = eq.slice(i, i + 2);
+      if (two === "^{" || two === "_{" || eq.startsWith("\\m{", i)) {
+        if (buf) out.push([buf, ""]);
+        buf = "";
+        const open = eq.indexOf("{", i);
+        const close = eq.indexOf("}", open);
+        const body = eq.slice(open + 1, close);
+        out.push(
+          two[0] === "\\"
+            ? [body.split(";").map((r) => r.trim().split(/\s+/)), "m"]
+            : [body, two[0]],
+        );
+        i = close + 1;
+      } else {
+        buf += eq[i++];
+      }
+    }
+    if (buf) out.push([buf, ""]);
+    return out;
+  }
+
+  /** lay an equation out at size px from (0, 0): pieces to draw, and its width */
+  function typeset(eq, px) {
+    const items = [];
+    let x = 0;
+    let raisedAt = null; // where the last superscript started, for a subscript to stack under
+    let raisedEnd = 0;
+    for (const [t, kind] of runs(eq)) {
+      if (kind === "m") {
+        const f = px * 0.78;
+        ink.font = MATH(f);
+        const cols = [0, 1].map((c) =>
+          Math.max(...t.map((r) => ink.measureText(r[c] ?? "").width)),
+        );
+        const w = cols[0] + cols[1] + f * 0.9;
+        items.push({ kind, rows: t, x: x + px * 0.35, f, cols, w });
+        x += w + px * 0.7;
+        raisedAt = null;
+        continue;
+      }
+      const f = kind ? px * 0.66 : px;
+      ink.font = MATH(f);
+      const w = ink.measureText(t).width;
+      let at = x;
+      if (kind === "_" && raisedAt !== null) at = raisedAt;
+      const y = kind === "^" ? -px * 0.42 : kind === "_" ? px * 0.24 : 0;
+      items.push({ kind, t, x: at, y, f });
+      if (kind === "^") {
+        raisedAt = x;
+        raisedEnd = x + w;
+        x += w;
+      } else if (kind === "_" && at !== x) {
+        x = Math.max(raisedEnd, at + w);
+        raisedAt = null;
+      } else {
+        x = at + w;
+        raisedAt = null;
+      }
+    }
+    return { items, w: x };
+  }
+
+  /** equations set beside the gluon's path, alternating sides, each written as the head passes */
+  function blackboard(from, land, seed) {
+    const R = rng(seed);
+    const dx = land[0] - from[0];
+    const dy = land[1] - from[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const n = EQUATIONS.length;
+    const order = EQUATIONS.map((_, i) => i).sort(() => R() - 0.5);
+    return order.map((e, i) => {
+      const u = 0.08 + (i / n) * 0.72 + R() * 0.03;
+      const px = 17 + R() * 4;
+      const { items, w } = typeset(EQUATIONS[e % n], px);
+      const side = i % 2 ? 1 : -1;
+      // off the path by more than half its width, so it sits beside the branches, not on them
+      const off = side * (w * 0.5 + 70 + R() * 60);
+      const at = [from[0] + dx * u - (dy / L) * off, from[1] + dy * u + (dx / L) * off];
+      return { items, w, at, u, tilt: (R() - 0.5) * 0.06 };
+    });
+  }
+
+  function drawMath(list, reach) {
+    const z = cam.z;
+    for (const m of list) {
+      const f = clamp((reach - m.u + 0.1) / 0.16, 0, 1);
+      if (f <= 0) continue;
+      const [sx, sy] = toScreen(...m.at);
+      ink.save();
+      ink.setTransform(z * d, 0, 0, z * d, sx * d, sy * d);
+      ink.rotate(m.tilt);
+      ink.translate(-m.w / 2, 0);
+      ink.beginPath();
+      ink.rect(-4, -40, (m.w + 8) * f, 80);
+      ink.clip();
+      ink.fillStyle = "rgba(52,48,56,.5)";
+      ink.strokeStyle = "rgba(52,48,56,.5)";
+      ink.lineWidth = 0.8;
+      ink.textBaseline = "alphabetic";
+      for (const it of m.items) {
+        if (it.kind !== "m") {
+          ink.font = MATH(it.f);
+          ink.fillText(it.t, it.x, it.y);
+          continue;
+        }
+        // a 2x2 matrix between hand-drawn round brackets
+        ink.font = MATH(it.f);
+        const h = it.f * 2.3;
+        const top = -it.f * 1.45;
+        it.rows.forEach((r, k) => {
+          const y = top + it.f * (1.05 + k * 1.1);
+          ink.fillText(
+            r[0] ?? "",
+            it.x + it.f * 0.3 + it.cols[0] - ink.measureText(r[0] ?? "").width,
+            y,
+          );
+          ink.fillText(
+            r[1] ?? "",
+            it.x + it.f * 0.6 + it.cols[0] + it.cols[1] - ink.measureText(r[1] ?? "").width,
+            y,
+          );
+        });
+        for (const [x0, dir] of [
+          [it.x, 1],
+          [it.x + it.w, -1],
+        ]) {
+          ink.beginPath();
+          ink.moveTo(x0 + dir * it.f * 0.25, top + it.f * 0.1);
+          ink.quadraticCurveTo(
+            x0 - dir * it.f * 0.1,
+            top + h / 2,
+            x0 + dir * it.f * 0.25,
+            top + h - it.f * 0.1,
+          );
+          ink.stroke();
+        }
+      }
+      ink.restore();
+    }
+  }
+
   function drawTree(t, reach) {
     for (const b of t) {
       const f = clamp((reach - b.u) / b.span, 0, 1);
@@ -839,7 +1005,7 @@ export function createFeynman(o) {
   function finishTrip() {
     here = there;
     there = null;
-    trail = { stroke: trip.glu, tree: trip.tree, skip: trip.skip };
+    trail = { stroke: trip.glu, tree: trip.tree, math: trip.math, skip: trip.skip };
     trip = null;
     Object.assign(cam, rest(here));
   }
