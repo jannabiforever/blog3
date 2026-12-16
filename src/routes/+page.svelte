@@ -69,7 +69,7 @@
       {#if v === "penrose"}
         <Penrose posts={data.posts} {select} />
       {:else}
-        <Feynman posts={data.posts} {select} onOpen={open} />
+        <Feynman posts={data.posts} math={data.math} {select} onOpen={open} />
       {/if}
     </div>
   {/each}

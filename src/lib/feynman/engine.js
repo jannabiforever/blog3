@@ -38,6 +38,9 @@ const mix = (a, b, f) => a + (b - a) * f;
  * @param {HTMLCanvasElement} o.canvas
  * @param {HTMLCanvasElement} o.paper drawn once per size, under the canvas
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
+ * @param {HTMLElement} o.board a layer under the canvas for the typeset equations
+ * @param {HTMLElement} o.pop the box a clicked vertex's term is shown in
+ * @param {{ board: string[], terms: Record<string, string> }} o.math KaTeX HTML
  * @param {{ slug: string, title: string, titleEn?: string, date: string, lines: number[] }[]} o.posts oldest first; lines are 0..3
  * @param {(lang: "ko" | "en") => string[]} o.names the universes' names
  * @param {"ko" | "en"} o.lang
@@ -129,7 +132,8 @@ export function createFeynman(o) {
     trip = null;
     there = null;
     trail = null;
-    bubble = null;
+    o.board.replaceChildren();
+    closeBubble();
     makeGrain();
   }
 
@@ -676,7 +680,7 @@ export function createFeynman(o) {
       drawStroke(trail.stroke, T, 1);
       drawTree(trail.tree, 1);
       drawMath(trail.math, 1);
-    }
+    } else hideMath(trail?.math);
     if (trip) {
       drawStroke(trip.glu, T, reach);
       drawTree(trip.tree, reach);
@@ -710,7 +714,7 @@ export function createFeynman(o) {
   function go(to) {
     if (trip || !here || to === here.line || to < 0 || to >= LINES) return;
     const T = clock();
-    bubble = null;
+    closeBubble();
     const S = here;
     const it = S.cur >= 0 ? S.items[S.cur] : null;
     const from = it ? it.v : [S.origin[0] + ((S.n + 1) * S.step) / 2, S.origin[1]];
@@ -737,6 +741,7 @@ export function createFeynman(o) {
     else o.onLive(names[to]);
     if (reduce) {
       here = B;
+      dropMath(trail?.math);
       trail = null;
       settle(true);
       kick();
@@ -870,291 +875,158 @@ export function createFeynman(o) {
 
   // --- the working behind it ----------------------------------------------------------
   // While the branches grow, the sums they stand for are written faintly beside them: the path
-  // integral for the amplitude and the SU(2) algebra its gluons carry. `^{}` raises, `_{}`
-  // lowers (right after a raise it stacks under it), `\m{a b; c d}` is a 2x2 matrix.
-  const EQUATIONS = [
-    "⟨f|i⟩ = ∫𝒟ψ̄ 𝒟ψ 𝒟A e^{ i∫d⁴x ℒ[ψ̄, ψ, A]}",
-    "ℒ = ψ̄(iγ^{μ}D_{μ} − m)ψ − ¼ F^{a}_{μν}F^{aμν}",
-    "D_{μ} = ∂_{μ} − ig A^{a}_{μ} T^{a}",
-    "T^{a} = ½ σ^{a},   [T^{a}, T^{b}] = iε^{abc}T^{c}",
-    "σ^{1} = \\m{0 1; 1 0}   σ^{2} = \\m{0 −i; i 0}   σ^{3} = \\m{1 0; 0 −1}",
-    "F^{a}_{μν} = ∂_{μ}A^{a}_{ν} − ∂_{ν}A^{a}_{μ} + g ε^{abc}A^{b}_{μ}A^{c}_{ν}",
-    "Tr(T^{a}T^{b}) = ½ δ^{ab},   T^{a}T^{a} = ¾ 𝟙",
-    "Z[J] = ∫𝒟A e^{ iS[A] + i∫J·A}",
-  ];
-  const MATH = (px) =>
-    `italic 400 ${px}px "Times New Roman", "STIX Two Math", "Cambria Math", serif`;
-
-  /** split an equation into runs: [text, kind] with kind "", "^", "_" or "m" (matrix rows) */
-  function runs(eq) {
-    const out = [];
-    let buf = "";
-    for (let i = 0; i < eq.length; ) {
-      const two = eq.slice(i, i + 2);
-      if (two === "^{" || two === "_{" || eq.startsWith("\\m{", i)) {
-        if (buf) out.push([buf, ""]);
-        buf = "";
-        const open = eq.indexOf("{", i);
-        const close = eq.indexOf("}", open);
-        const body = eq.slice(open + 1, close);
-        out.push(
-          two[0] === "\\"
-            ? [body.split(";").map((r) => r.trim().split(/\s+/)), "m"]
-            : [body, two[0]],
-        );
-        i = close + 1;
-      } else {
-        buf += eq[i++];
-      }
-    }
-    if (buf) out.push([buf, ""]);
-    return out;
-  }
-
-  /** lay an equation out at size px from (0, 0): pieces to draw, and its width */
-  function typeset(eq, px) {
-    const items = [];
-    let x = 0;
-    let raisedAt = null; // where the last superscript started, for a subscript to stack under
-    let raisedEnd = 0;
-    for (let [t, kind] of runs(eq)) {
-      if (kind === "m") {
-        const f = px * 0.78;
-        ink.font = MATH(f);
-        const cols = [0, 1].map((c) =>
-          Math.max(...t.map((r) => ink.measureText(r[c] ?? "").width)),
-        );
-        const w = cols[0] + cols[1] + f * 0.9;
-        items.push({ kind, rows: t, x: x + px * 0.35, f, cols, w });
-        x += w + px * 0.7;
-        raisedAt = null;
-        continue;
-      }
-      const f = kind ? px * 0.66 : px;
-      ink.font = MATH(f);
-      // a combining macron (ψ̄) sits wherever the font puts it, so it is drawn as a line instead
-      const bars = [];
-      const plain = t.replace(/(.)\u0304/gu, (m, ch, i) => {
-        const before = t.slice(0, i).replace(/\u0304/g, "");
-        bars.push([ink.measureText(before).width, ink.measureText(ch).width]);
-        return ch;
-      });
-      t = plain;
-      const w = ink.measureText(t).width;
-      let at = x;
-      if (kind === "_" && raisedAt !== null) at = raisedAt;
-      const y = kind === "^" ? -px * 0.42 : kind === "_" ? px * 0.24 : 0;
-      items.push({ kind, t, x: at, y, f, bars });
-      if (kind === "^") {
-        raisedAt = x;
-        raisedEnd = x + w;
-        x += w;
-      } else if (kind === "_" && at !== x) {
-        x = Math.max(raisedEnd, at + w);
-        raisedAt = null;
-      } else {
-        x = at + w;
-        raisedAt = null;
-      }
-    }
-    return { items, w: x };
-  }
-
-  /** equations set beside the gluon's path, alternating sides, each written as the head passes */
+  // integral for the amplitude, the SU(2) algebra its gluons carry, the propagators. They come
+  // typeset (KaTeX, from the server) and sit in their own layer on the paper, under the pencil,
+  // moved with the camera.
   function blackboard(from, land, seed) {
     const R = rng(seed);
     const dx = land[0] - from[0];
     const dy = land[1] - from[1];
     const L = Math.hypot(dx, dy) || 1;
-    const n = EQUATIONS.length;
-    const order = EQUATIONS.map((_, i) => i).sort(() => R() - 0.5);
+    const board = o.math.board;
+    const n = board.length;
+    const order = board.map((_, i) => i).sort(() => R() - 0.5);
     return order.map((e, i) => {
-      const u = 0.08 + (i / n) * 0.72 + R() * 0.03;
-      const px = 17 + R() * 4;
-      const { items, w } = typeset(EQUATIONS[e % n], px);
+      const el = document.createElement("div");
+      el.innerHTML = board[e];
+      Object.assign(el.style, {
+        position: "absolute",
+        left: "0",
+        top: "0",
+        width: "max-content",
+        transformOrigin: "0 0",
+        fontSize: `${14.5 + R() * 2.5}px`,
+        opacity: "0.62",
+        visibility: "hidden",
+      });
+      const display = el.firstElementChild;
+      if (display) display.style.margin = "0";
+      o.board.append(el);
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      el.style.display = "none";
+      el.style.visibility = "";
+      const u = 0.08 + (i / n) * 0.74 + R() * 0.03;
       const side = i % 2 ? 1 : -1;
       // off the path by more than half its width, so it sits beside the branches, not on them
       const off = side * (w * 0.5 + 70 + R() * 60);
       const at = [from[0] + dx * u - (dy / L) * off, from[1] + dy * u + (dx / L) * off];
-      return { items, w, at, u, tilt: (R() - 0.5) * 0.06 };
+      return { el, w, h, at, u, tilt: (R() - 0.5) * 0.05 };
     });
   }
 
+  /** written left to right as the head passes */
   function drawMath(list, reach) {
-    const z = cam.z;
     for (const m of list) {
       const f = clamp((reach - m.u + 0.1) / 0.16, 0, 1);
-      if (f <= 0) continue;
-      const [sx, sy] = toScreen(...m.at);
-      ink.save();
-      ink.setTransform(z * d, 0, 0, z * d, sx * d, sy * d);
-      ink.rotate(m.tilt);
-      ink.translate(-m.w / 2, 0);
-      ink.beginPath();
-      ink.rect(-4, -40, (m.w + 8) * f, 80);
-      ink.clip();
-      ink.fillStyle = "rgba(52,48,56,.5)";
-      ink.strokeStyle = "rgba(52,48,56,.5)";
-      drawEq(m.items);
-      ink.restore();
-    }
-  }
-
-  /** a set equation (from typeset) at the origin of the current transform */
-  function drawEq(items) {
-    ink.lineWidth = 0.8;
-    ink.textBaseline = "alphabetic";
-    for (const it of items) {
-      if (it.kind !== "m") {
-        ink.font = MATH(it.f);
-        ink.fillText(it.t, it.x, it.y);
-        for (const [bx, bw] of it.bars ?? [])
-          ink.fillRect(it.x + bx + bw * 0.22, it.y - it.f * 0.66, bw * 0.7, it.f * 0.055);
+      if (f <= 0) {
+        m.el.style.display = "none";
         continue;
       }
-      // a 2x2 matrix between hand-drawn round brackets
-      ink.font = MATH(it.f);
-      const h = it.f * 2.3;
-      const top = -it.f * 1.45;
-      it.rows.forEach((r, k) => {
-        const y = top + it.f * (1.05 + k * 1.1);
-        ink.fillText(
-          r[0] ?? "",
-          it.x + it.f * 0.3 + it.cols[0] - ink.measureText(r[0] ?? "").width,
-          y,
-        );
-        ink.fillText(
-          r[1] ?? "",
-          it.x + it.f * 0.6 + it.cols[0] + it.cols[1] - ink.measureText(r[1] ?? "").width,
-          y,
-        );
-      });
-      for (const [x0, dir] of [
-        [it.x, 1],
-        [it.x + it.w, -1],
-      ]) {
-        ink.beginPath();
-        ink.moveTo(x0 + dir * it.f * 0.25, top + it.f * 0.1);
-        ink.quadraticCurveTo(
-          x0 - dir * it.f * 0.1,
-          top + h / 2,
-          x0 + dir * it.f * 0.25,
-          top + h - it.f * 0.1,
-        );
-        ink.stroke();
-      }
+      const [sx, sy] = toScreen(...m.at);
+      m.el.style.display = "";
+      m.el.style.transform = `translate(${sx}px, ${sy}px) scale(${cam.z}) rotate(${m.tilt}rad) translate(${-m.w / 2}px, ${-m.h / 2}px)`;
+      m.el.style.clipPath = f < 1 ? `inset(-6px ${(1 - f) * 100}% -6px -6px)` : "";
     }
   }
+  const hideMath = (list) => list?.forEach((m) => (m.el.style.display = "none"));
+  const dropMath = (list) => list?.forEach((m) => m.el.remove());
 
   // --- what a vertex stands for --------------------------------------------------------
-  // the interaction term of each kind of vertex, with D_μ = ∂_μ − igA^a_μT^a as written behind
+  // its term comes typeset from the server (o.math.terms); here, what to call it and one line
   const TERMS = {
     qqg: {
-      name: ["쿼크–글루온", "Quark–gluon"],
-      term: "g ψ̄γ^{μ}T^{a}ψ A^{a}_{μ}",
+      name: ["쿼크–글루온 꼭짓점", "Quark–gluon vertex"],
       say: [
         "쿼크가 글루온을 내거나 흡수한다. 색이 Tᵃ만큼 돈다.",
         "A quark emits or absorbs a gluon; its colour turns by Tᵃ.",
       ],
     },
     qqa: {
-      name: ["쿼크–광자", "Quark–photon"],
-      term: "eQ ψ̄γ^{μ}ψ A_{μ}",
+      name: ["쿼크–광자 꼭짓점", "Quark–photon vertex"],
       say: [
         "전하를 띤 쿼크가 광자를 낸다. 색은 그대로다.",
         "A charged quark emits a photon. Its colour stays.",
       ],
     },
     ggg: {
-      name: ["세 글루온", "Three gluons"],
-      term: "−g ε^{abc}(∂_{μ}A^{a}_{ν})A^{bμ}A^{cν}",
+      name: ["세 글루온 꼭짓점", "Three-gluon vertex"],
       say: [
         "글루온이 글루온과 직접 붙는다. 게이지군이 비가환이라 −¼F²에서 나오는 항.",
         "Gluons couple to gluons directly: the non-abelian part of −¼F².",
       ],
     },
     gggg: {
-      name: ["네 글루온", "Four gluons"],
-      term: "−¼g² ε^{eab}ε^{ecd}A^{a}_{μ}A^{b}_{ν}A^{cμ}A^{dν}",
+      name: ["네 글루온 꼭짓점", "Four-gluon vertex"],
       say: [
         "−¼F²의 g² 차수 항. 네 글루온이 한 점에서 만난다.",
         "The g² piece of −¼F²: four gluons meet at one point.",
       ],
     },
   };
-  const NAME = `600 11.5px ${FONT}`;
-  const SAY = `400 12.5px ${FONT}`;
-  let bubble = null; // the vertex whose term is shown, and when it was opened
+  const pop = o.pop;
+  let bubble = null; // the vertex whose term is shown, its box's size once filled
 
-  /** a rounded box with a tail pointing at the clicked vertex, its term written inside */
+  function openBubble(v) {
+    const k = lang === "en" ? 1 : 0;
+    const info = TERMS[v.type];
+    const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+    pop.innerHTML =
+      `<div style="font-weight:600;font-size:11.5px;color:rgb(${RED})">${esc(info.name[k])}</div>` +
+      `<div style="font-size:15px;color:rgb(26,24,30);margin:2px 0 4px">${o.math.terms[v.type]}</div>` +
+      `<div>${esc(info.say[k])}</div><i></i>`;
+    const display = pop.querySelector(".katex-display");
+    if (display) Object.assign(display.style, { margin: ".45em 0 .35em", textAlign: "left" });
+    pop.style.display = "block";
+    pop.style.opacity = "0";
+    bubble = { v, w: pop.offsetWidth, h: pop.offsetHeight };
+    requestAnimationFrame(() => bubble && (pop.style.opacity = "1"));
+    o.onLive(`${info.name[k]}: ${info.say[k]}`);
+  }
+  function closeBubble() {
+    bubble = null;
+    pop.style.display = "none";
+  }
+
+  /** the box beside the clicked vertex, with a tail pointing at it, and a red ring on the vertex */
   function drawBubble() {
     if (!bubble) return;
-    const info = TERMS[bubble.v.type];
-    const k = lang === "en" ? 1 : 0;
     const [vx, vy] = toScreen(...bubble.v.at);
-    if (vx < -10 || vx > W + 10 || vy < -10 || vy > H + 10) return;
+    const off = vx < -10 || vx > W + 10 || vy < -10 || vy > H + 10;
+    pop.style.visibility = off ? "hidden" : "";
+    if (off) return;
     ink.save();
     ink.setTransform(d, 0, 0, d, 0, 0);
-    ink.globalAlpha = clamp((clock() - bubble.at) / 0.18, 0, 1);
     ink.strokeStyle = `rgba(${RED},.9)`;
     ink.lineWidth = 1.3;
     ink.beginPath();
     ink.arc(vx, vy, 6, 0, 6.283);
     ink.stroke();
+    ink.restore();
 
-    const eq = typeset(info.term, 18);
-    ink.font = SAY;
-    const rows = wrap(info.say[k], 250);
-    const sayW = Math.max(...rows.map((r) => ink.measureText(r).width));
-    ink.font = NAME;
-    const nameW = ink.measureText(info.name[k]).width;
-    const pad = 13;
-    const w = Math.ceil(Math.max(eq.w, sayW, nameW)) + pad * 2;
-    const h = pad + 13 + 10 + 24 + 8 + rows.length * 18 + pad - 4;
-    const gap = 13;
+    const { w, h } = bubble;
+    const gap = 14;
+    // clear of the corner chrome above and the topic buttons below
     const top = portrait ? 170 : 70;
     const above = vy - gap - h > top || vy + gap + h > H - 80;
     const bx = clamp(vx - w / 2, 8, W - w - 8);
     const by = above ? vy - gap - h : vy + gap;
-    const edge = above ? by + h : by;
-    const tx = clamp(vx, bx + 18, bx + w - 18);
-    const tip = above ? vy - 8 : vy + 8;
-
-    ink.fillStyle = "rgba(247,244,236,.97)";
-    ink.strokeStyle = `rgba(${GRAPHITE},.55)`;
-    ink.lineWidth = 1;
-    ink.beginPath();
-    ink.roundRect(bx, by, w, h, 10);
-    ink.fill();
-    ink.stroke();
-    // the tail, filled over the box's edge so the two read as one shape
-    ink.beginPath();
-    ink.moveTo(tx - 7, edge);
-    ink.lineTo(tip === vy ? vx : clamp(vx, tx - 14, tx + 14), tip);
-    ink.lineTo(tx + 7, edge);
-    ink.closePath();
-    ink.fill();
-    ink.beginPath();
-    ink.moveTo(tx - 7, edge);
-    ink.lineTo(clamp(vx, tx - 14, tx + 14), tip);
-    ink.lineTo(tx + 7, edge);
-    ink.stroke();
-
-    ink.textBaseline = "top";
-    ink.font = NAME;
-    ink.fillStyle = `rgba(${RED},.9)`;
-    ink.fillText(info.name[k], bx + pad, by + pad);
-    ink.save();
-    ink.translate(bx + pad, by + pad + 13 + 10 + 17);
-    ink.fillStyle = "rgba(26,24,30,.92)";
-    ink.strokeStyle = "rgba(26,24,30,.92)";
-    drawEq(eq.items);
-    ink.restore();
-    ink.textBaseline = "top";
-    ink.font = SAY;
-    ink.fillStyle = "rgba(48,46,52,.82)";
-    rows.forEach((r, i) => ink.fillText(r, bx + pad, by + pad + 13 + 10 + 24 + 8 + i * 18));
-    ink.restore();
+    pop.style.transform = `translate(${bx}px, ${by}px)`;
+    const tail = pop.lastElementChild;
+    const tx = clamp(vx - bx, 16, w - 16);
+    Object.assign(tail.style, {
+      position: "absolute",
+      left: `${tx - 6}px`,
+      [above ? "bottom" : "top"]: "-6.5px",
+      [above ? "top" : "bottom"]: "",
+      width: "11px",
+      height: "11px",
+      background: "inherit",
+      transform: "rotate(45deg)",
+      borderStyle: "solid",
+      borderColor: "inherit",
+      borderWidth: above ? "0 1px 1px 0" : "1px 0 0 1px",
+    });
   }
 
   function drawTree(t, reach) {
@@ -1175,6 +1047,7 @@ export function createFeynman(o) {
     const pts = [trip.from, trip.land, ...trip.tree.vertices.map((v) => v.at)];
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
+    dropMath(trail?.math);
     trail = {
       stroke: trip.glu,
       tree: trip.tree,
@@ -1200,7 +1073,6 @@ export function createFeynman(o) {
   function busy(T) {
     if (trip || slide) return true;
     if (T < selBorn + 0.35) return true;
-    if (bubble && T < bubble.at + 0.2) return true;
     if (!here) return false;
     const last = Math.max(here.postsAt ?? 0, here.lineAt ?? -1e6) + 2.6;
     return T < last;
@@ -1306,17 +1178,13 @@ export function createFeynman(o) {
     if (was.moved || e.type === "pointercancel") return;
     const h = hit(...local(e));
     if (h?.vertex) {
-      bubble = bubble?.v === h.vertex ? null : { v: h.vertex, at: clock() };
-      if (bubble) {
-        const k = lang === "en" ? 1 : 0;
-        const info = TERMS[h.vertex.type];
-        o.onLive(`${info.name[k]}: ${info.say[k]}`);
-      }
+      if (bubble?.v === h.vertex) closeBubble();
+      else openBubble(h.vertex);
       kick();
       return;
     }
     if (bubble) {
-      bubble = null;
+      closeBubble();
       kick();
     }
     if (!h) return;
@@ -1349,7 +1217,7 @@ export function createFeynman(o) {
     )
       return;
     if (e.key === "Escape" && bubble) {
-      bubble = null;
+      closeBubble();
       kick();
       e.preventDefault();
       return;
@@ -1406,6 +1274,7 @@ export function createFeynman(o) {
       lang = l;
       names = o.names(l);
       for (const S of [here, there]) if (S) placeLabels(S);
+      if (bubble) openBubble(bubble.v);
       kick();
     },
     destroy() {
@@ -1413,6 +1282,8 @@ export function createFeynman(o) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       inkCv.width = inkCv.height = 0;
+      o.board.replaceChildren();
+      closeBubble();
       o.paper.width = o.paper.height = 0;
       stage.removeEventListener("pointerdown", onDown);
       stage.removeEventListener("pointermove", onMove);
