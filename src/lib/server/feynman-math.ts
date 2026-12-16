@@ -17,6 +17,8 @@ const TERMS = {
     &+ F_{\mu\nu}W^{+\mu}W^{-\nu}\,\big) \end{aligned}`,
   WWZ: String.raw`\begin{aligned} ig\cos\theta_W\,\big(\,& W^+_{\mu\nu}W^{-\mu}Z^\nu
     - W^-_{\mu\nu}W^{+\mu}Z^\nu \\ &+ Z_{\mu\nu}W^{+\mu}W^{-\nu}\,\big) \end{aligned}`,
+  WWaa: String.raw`\begin{aligned} -e^2\,\big(\,& W^+_\mu W^{-\mu}A_\nu A^\nu \\
+    &- W^+_\mu A^\mu\,W^-_\nu A^\nu\,\big) \end{aligned}`,
   WWH: String.raw`g\,m_W\,W^+_\mu W^{-\mu}\,H`,
   ZZH: String.raw`\frac{g\,m_Z}{2\cos\theta_W}\,Z_\mu Z^\mu\,H`,
   HHH: String.raw`-\frac{m_H^2}{2v}\,H^3`,
@@ -54,96 +56,102 @@ const PARTICLES: Record<string, string> = {
 
 export type VertexType = keyof typeof TERMS;
 
-const ABOUT: Record<VertexType, { name: [string, string]; say: [string, string] }> = {
+// name: the usual English name, shown in both languages. say: [ko, en]; the Korean keeps the
+// field's own English terms (flavor, coupling, non-abelian) where a translation would read oddly.
+const ABOUT: Record<VertexType, { name: string; say: [string, string] }> = {
   qqg: {
-    name: ["강한 상호작용 · 쿼크–글루온", "Strong · quark–gluon"],
+    name: "Strong · quark–gluon",
     say: [
-      "쿼크가 글루온을 내거나 흡수하고, 글루온은 쿼크쌍이 된다. 색이 $T^a$만큼 돈다.",
+      "쿼크가 글루온을 방출하거나 흡수하고, 글루온은 쿼크–반쿼크 쌍이 된다. 쿼크의 color에는 $SU(3)$ generator $T^a$가 작용한다.",
       "A quark emits or absorbs a gluon, or a gluon turns into a pair; colour turns by $T^a$.",
     ],
   },
   ggg: {
-    name: ["강한 상호작용 · 세 글루온", "Strong · three gluons"],
+    name: "Strong · three-gluon",
     say: [
-      "글루온이 글루온과 직접 붙는다. $SU(3)$가 비가환이라 $-\\tfrac14 G^a_{\\mu\\nu}G^{a\\,\\mu\\nu}$에서 나오는 항.",
+      "글루온끼리 직접 결합한다. $SU(3)$가 non-abelian이라 $-\\tfrac14 G^a_{\\mu\\nu}G^{a\\,\\mu\\nu}$에서 나오는 cubic term.",
       "Gluons couple to gluons directly: the non-abelian part of $-\\tfrac14 G^a_{\\mu\\nu}G^{a\\,\\mu\\nu}$.",
     ],
   },
   gggg: {
-    name: ["강한 상호작용 · 네 글루온", "Strong · four gluons"],
+    name: "Strong · four-gluon",
     say: [
-      "$-\\tfrac14 G^a_{\\mu\\nu}G^{a\\,\\mu\\nu}$의 $g_s^2$ 차수 항. 네 글루온이 한 점에서 만난다.",
+      "$-\\tfrac14 G^a_{\\mu\\nu}G^{a\\,\\mu\\nu}$의 $g_s^2$ 차수 quartic term. 글루온 넷이 한 점에서 만난다.",
       "The $g_s^2$ piece of $-\\tfrac14 G^a_{\\mu\\nu}G^{a\\,\\mu\\nu}$: four gluons meet at one point.",
     ],
   },
   ffa: {
-    name: ["전자기 상호작용", "Electromagnetic"],
+    name: "Electromagnetic",
     say: [
-      "전하 $Q_f$를 가진 페르미온이 광자와 붙는다. 맛은 바뀌지 않는다.",
+      "전하 $Q_f$인 페르미온이 광자와 결합한다. flavor는 바뀌지 않는다.",
       "A fermion of charge $Q_f$ couples to the photon. Flavour stays.",
     ],
   },
   ffZ: {
-    name: ["약한 상호작용 · 중성 흐름", "Weak · neutral current"],
+    name: "Weak · neutral current",
     say: [
-      "$Z$는 맛을 바꾸지 않고 붙는다. 중성미자도 여기에는 붙는다. $g_V^f = T_3^f - 2Q_f\\sin^2\\theta_W$, $g_A^f = T_3^f$.",
-      "The $Z$ couples without changing flavour, to neutrinos too. $g_V^f = T_3^f - 2Q_f\\sin^2\\theta_W$, $g_A^f = T_3^f$.",
+      "$Z$는 flavor를 바꾸지 않고 결합하며, 중성미자와도 결합한다.",
+      "The $Z$ couples without changing flavour, to neutrinos too.",
     ],
   },
   lnW: {
-    name: ["약한 상호작용 · 전하 흐름 (렙톤)", "Weak · charged current (leptons)"],
+    name: "Weak · charged current (leptons)",
     say: [
-      "$W$가 전하 렙톤 $\\ell$과 그 중성미자 $\\nu_\\ell$을 잇는다. 왼손 성분만 참여한다.",
+      "$W$가 charged lepton $\\ell$과 그 중성미자 $\\nu_\\ell$을 잇는다. left-handed 성분만 결합한다.",
       "The $W$ joins a charged lepton $\\ell$ to its neutrino $\\nu_\\ell$. Only left-handed parts take part.",
     ],
   },
   qqW: {
-    name: ["약한 상호작용 · 전하 흐름 (쿼크)", "Weak · charged current (quarks)"],
+    name: "Weak · charged current (quarks)",
     say: [
-      "$W$가 위 쿼크 $u_i$와 아래 쿼크 $d_j$를 잇는다. 세대가 섞이는 정도는 CKM 행렬 $V_{ij}$가 정한다.",
+      "$W$가 up-type 쿼크 $u_i$와 down-type 쿼크 $d_j$를 잇는다. generation mixing은 CKM matrix $V_{ij}$가 정한다.",
       "The $W$ joins an up-type quark $u_i$ to a down-type $d_j$; the CKM matrix $V_{ij}$ sets the mixing.",
     ],
   },
   ffH: {
-    name: ["유카와 결합", "Yukawa coupling"],
+    name: "Yukawa coupling",
     say: [
-      "힉스는 질량 $m_f$에 비례해 페르미온과 붙는다. $v \\approx 246\\,\\text{GeV}$.",
-      "The Higgs couples to a fermion in proportion to its mass $m_f$. $v \\approx 246\\,\\text{GeV}$.",
+      "힉스와 페르미온의 coupling은 질량 $m_f$에 비례한다.",
+      "The Higgs couples to a fermion in proportion to its mass $m_f$.",
     ],
   },
   WWa: {
-    name: ["전기약 게이지 결합", "Electroweak gauge coupling"],
+    name: "Triple gauge coupling · WWγ",
     say: [
-      "$W$는 전하가 있어서 광자와 붙는다. $W^\\pm_{\\mu\\nu} = \\partial_\\mu W^\\pm_\\nu - \\partial_\\nu W^\\pm_\\mu$.",
-      "The $W$ is charged, so it couples to the photon. $W^\\pm_{\\mu\\nu} = \\partial_\\mu W^\\pm_\\nu - \\partial_\\nu W^\\pm_\\mu$.",
+      "$W$는 전하를 띠므로 광자와 결합한다.",
+      "The $W$ is charged, so it couples to the photon.",
     ],
   },
   WWZ: {
-    name: ["전기약 게이지 결합", "Electroweak gauge coupling"],
+    name: "Triple gauge coupling · WWZ",
     say: [
-      "$SU(2)_L$이 비가환이라 생기는 게이지 보손끼리의 결합. $Z_{\\mu\\nu} = \\partial_\\mu Z_\\nu - \\partial_\\nu Z_\\mu$.",
-      "Gauge bosons coupling to each other, because $SU(2)_L$ is non-abelian. $Z_{\\mu\\nu} = \\partial_\\mu Z_\\nu - \\partial_\\nu Z_\\mu$.",
+      "$SU(2)_L$이 non-abelian이라 gauge boson끼리 결합한다.",
+      "Gauge bosons coupling to each other, because $SU(2)_L$ is non-abelian.",
+    ],
+  },
+  WWaa: {
+    name: "Quartic gauge coupling · WWγγ",
+    say: [
+      "$W$ 둘과 광자 둘이 한 점에서 만난다. $SU(2)_L$이 non-abelian이라 생기는 quartic term.",
+      "Two $W$s and two photons meet at one point: a quartic term, there because $SU(2)_L$ is non-abelian.",
     ],
   },
   WWH: {
-    name: ["힉스–W 결합", "Higgs–W coupling"],
+    name: "Higgs–W coupling",
     say: [
-      "$W$가 질량을 얻는 바로 그 항에서 나온다. $m_W = \\tfrac12 g v$.",
-      "From the very term that gives the $W$ its mass. $m_W = \\tfrac12 g v$.",
+      "$W$에 질량을 주는 바로 그 항에서 나온다.",
+      "From the very term that gives the $W$ its mass.",
     ],
   },
   ZZH: {
-    name: ["힉스–Z 결합", "Higgs–Z coupling"],
-    say: [
-      "$Z$가 질량을 얻는 항에서 나온다. $m_Z = m_W / \\cos\\theta_W$.",
-      "From the term that gives the $Z$ its mass. $m_Z = m_W / \\cos\\theta_W$.",
-    ],
+    name: "Higgs–Z coupling",
+    say: ["$Z$에 질량을 주는 항에서 나온다.", "From the term that gives the $Z$ its mass."],
   },
   HHH: {
-    name: ["힉스 자체 결합", "Higgs self-coupling"],
+    name: "Higgs self-coupling",
     say: [
-      "퍼텐셜 $V(\\phi) = -\\mu^2\\phi^\\dagger\\phi + \\lambda(\\phi^\\dagger\\phi)^2$을 진공 기댓값 $v$ 주변에서 전개하면 나온다.",
-      "From expanding $V(\\phi) = -\\mu^2\\phi^\\dagger\\phi + \\lambda(\\phi^\\dagger\\phi)^2$ about the vacuum value $v$.",
+      "힉스 potential을 vacuum expectation value $v$ 근처에서 전개하면 나온다.",
+      "From expanding the Higgs potential about the vacuum value $v$.",
     ],
   },
 };
@@ -162,7 +170,8 @@ const prose = (t: string) =>
     .join("");
 
 export type Vertex = {
-  name: [string, string];
+  /** in English, whatever the reader's language */
+  name: string;
   /** the interaction term, display style */
   term: string;
   say: [string, string];
