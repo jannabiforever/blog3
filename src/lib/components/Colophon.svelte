@@ -5,24 +5,34 @@
   import { resolve } from "$app/paths";
   import { t } from "$lib/i18n.svelte";
   import { askMe, viewer } from "$lib/me.svelte";
+  import { view } from "$lib/view.svelte";
 
   // fixed to the corner where the page fills the screen (home); at the end of a page that scrolls
   let { fixed = false }: { fixed?: boolean } = $props();
 
   $effect(() => askMe());
 
+  // the Feynman view is drawn on paper, where the night palette's light text would vanish: there
+  // the copyright is graphite and the button red pencil
+  const ink = $derived(
+    fixed && view.current === "feynman"
+      ? "--color-faint: rgba(56,52,58,.72); --pill: #be4628; --pill-text: #a83a1e;"
+      : "",
+  );
+
   // the round trip to GitHub comes back to the page it left
   const signInHref = $derived(
     `${resolve("/auth/github")}?next=${encodeURIComponent(page.url.pathname)}`,
   );
   const pill =
-    "inline-flex h-8 items-center gap-2 rounded-full border border-accent-soft/55 bg-accent-soft/8 px-3.5 text-[13px] font-medium tracking-[0.02em] text-[#ffc496] transition-colors hover:bg-accent-soft/16 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-accent-soft";
+    "inline-flex h-8 items-center gap-2 rounded-full border border-(--pill)/55 bg-(--pill)/8 px-3.5 text-[13px] font-medium tracking-[0.02em] text-(--pill-text) transition-colors hover:bg-(--pill)/16 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-(--pill)";
 </script>
 
 <footer
-  class="flex h-16 items-center justify-end gap-3.5 px-5 text-[12px] text-faint {fixed
+  class="flex h-16 items-center justify-end gap-3.5 px-5 text-[12px] text-faint transition-colors duration-450 [--pill-text:#ffc496] [--pill:var(--color-accent-soft)] {fixed
     ? 'fixed right-0 bottom-0 z-10'
     : ''}"
+  style={ink}
 >
   <span>{t("copyright")}</span>
   {#if viewer.me === "guest"}

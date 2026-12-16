@@ -21,13 +21,13 @@ const RED = "190,70,40";
 const LINES = 4;
 // px, for the pencil's own unsteadiness
 const WOBBLE = 0.55;
-// the close-up while riding a gluon
+// the close-up while riding a boson
 const CLOSE = 2.3;
-// travel phases, in seconds: a boson pops out of the strand, the view zooms in on it, rides
-// it as it reaches out, then lands and zooms out
-const POP = 0.3;
-const ZOOM_IN = 0.45;
-const RIDE = 1.15;
+// A trip, in seconds: a boson grows out of the strand to the other one at one steady speed
+// (GROW), the view closing in on its head at first (ZOOM_IN) and riding it from then on; then
+// it lands and the view zooms out (LAND).
+const ZOOM_IN = 0.75;
+const GROW = 1.9;
 const LAND = 0.8;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -41,7 +41,7 @@ const mix = (a, b, f) => a + (b - a) * f;
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
  * @param {HTMLElement} o.board a layer under the canvas for the particles' typeset names
  * @param {HTMLElement} o.pop the box a clicked vertex's term is shown in
- * @param {{ vertices: Record<string, { name: string[], term: string, say: string[] }>, particles: Record<string, string> }} o.math KaTeX HTML
+ * @param {{ vertices: Record<string, { name: string, term: string, say: string[] }>, particles: Record<string, string> }} o.math KaTeX HTML
  * @param {{ slug: string, title: string, titleEn?: string, date: string, lines: number[] }[]} o.posts oldest first; lines are 0..3
  * @param {(lang: "ko" | "en") => string[]} o.names the universes' names
  * @param {"ko" | "en"} o.lang
@@ -603,39 +603,28 @@ export function createFeynman(o) {
   /** where the camera is during a trip, and how far the boson has reached (0..1) */
   function tripAt(T) {
     const τ = T - trip.start;
-    const pop = trip.pop;
-    if (τ < POP) {
-      // out it springs, a little past its length and back
-      const f = clamp(τ / POP, 0, 1);
-      const back = 1 + 2.4 * Math.pow(f - 1, 3) + 1.4 * Math.pow(f - 1, 2);
-      return { c: { ...trip.cam }, u: pop * back };
-    }
-    const tip = [mix(trip.from[0], trip.land[0], pop), mix(trip.from[1], trip.land[1], pop)];
-    if (τ < POP + ZOOM_IN) {
-      const f = ease((τ - POP) / ZOOM_IN);
+    if (τ >= GROW) {
+      const g = ease((τ - GROW) / LAND);
+      const r = trip.rest;
       return {
-        c: {
-          x: mix(trip.cam.x, tip[0], f),
-          y: mix(trip.cam.y, tip[1], f),
-          z: mix(trip.cam.z, CLOSE, f),
-        },
-        u: pop,
+        c: { x: mix(trip.land[0], r.x, g), y: mix(trip.land[1], r.y, g), z: mix(CLOSE, r.z, g) },
+        u: 1,
       };
     }
-    if (τ < POP + ZOOM_IN + RIDE) {
-      const u = mix(pop, 1, ease((τ - POP - ZOOM_IN) / RIDE));
-      // pulled back a little mid-flight, so the distance reads
-      const z = CLOSE - 0.8 * Math.sin(Math.PI * u);
-      return {
-        c: { x: mix(trip.from[0], trip.land[0], u), y: mix(trip.from[1], trip.land[1], u), z },
-        u,
-      };
-    }
-    const g = ease((τ - POP - ZOOM_IN - RIDE) / LAND);
-    const r = trip.rest;
+    // never faster or slower, and never waiting for the camera
+    const u = τ / GROW;
+    const head = [mix(trip.from[0], trip.land[0], u), mix(trip.from[1], trip.land[1], u)];
+    // pulled back a little mid-flight, so the distance reads
+    const z = CLOSE - 0.8 * Math.sin(Math.PI * u);
+    // the view catches up with the head, then stays on it
+    const f = ease(τ / ZOOM_IN);
     return {
-      c: { x: mix(trip.land[0], r.x, g), y: mix(trip.land[1], r.y, g), z: mix(CLOSE, r.z, g) },
-      u: 1,
+      c: {
+        x: mix(trip.cam.x, head[0], f),
+        y: mix(trip.cam.y, head[1], f),
+        z: mix(trip.cam.z, z, f),
+      },
+      u,
     };
   }
 
@@ -646,7 +635,7 @@ export function createFeynman(o) {
       const at = tripAt(T);
       Object.assign(cam, at.c);
       reach = at.u;
-      if (T - trip.start >= POP + ZOOM_IN + RIDE + LAND) finishTrip();
+      if (T - trip.start >= GROW + LAND) finishTrip();
     } else if (slide) {
       const f = ease((T - slide.at) / 0.45);
       cam.x = mix(slide.from, slide.to, f);
@@ -716,7 +705,7 @@ export function createFeynman(o) {
     const first = j >= 0 && j % 2 === 1 ? -away : away;
     const sj = j >= 0 ? items[j].s : (items.length + 1) / 2;
     const stepB = stepFor(items.length);
-    const landAt = T + (reduce ? 0 : POP + ZOOM_IN + RIDE);
+    const landAt = T + (reduce ? 0 : GROW);
     const B = makeStrand(to, null, landAt, sj, j, [land[0] - sj * stepB, land[1]], first);
     o.onUniverse(to);
     if (j >= 0)
@@ -735,11 +724,10 @@ export function createFeynman(o) {
       start: T,
       from,
       land,
-      // the length it first springs out to, as a share of the whole way
-      pop: Math.min(0.2, 70 / far),
       cam: { ...cam },
       rest: rest(B),
-      ...tree(from, land, 4100 + to * 7 + (it?.post ?? 0)),
+      // a fresh diagram every trip
+      ...tree(from, land, Math.floor(Math.random() * 2 ** 31)),
     };
     slide = null;
     kick();
@@ -835,6 +823,8 @@ export function createFeynman(o) {
   function offTrunk(p, R) {
     const r = R();
     if (p === "g") return r < 0.82 ? ["ggg", ["g"]] : ["gggg", ["g", "g"]];
+    // a photon has no three-boson vertex it comes out of as a photon, only this four-boson one
+    if (p === "a") return ["WWaa", ["W+", "W-"]];
     if (p === "Z" || p === "H") return [p === "Z" ? "ZZH" : "HHH", ["H"]];
     return r < 0.4 ? ["WWa", ["a"]] : r < 0.72 ? ["WWZ", ["Z"]] : ["WWH", ["H"]];
   }
@@ -899,7 +889,7 @@ export function createFeynman(o) {
   }
 
   /**
-   * A trip's diagram: the boson that carries the view over (a gluon, a W, a Z or a Higgs) and
+   * A trip's diagram: the boson that carries the view over (a gluon, a photon, a W, a Z or a Higgs, at random) and
    * the tree-level branches along it. Where it branches the boson itself carries on; a branch
    * may split up to three more times, each time by a vertex of the Standard Model, so between
    * them the trees use every particle in it. No branch rejoins another (no loops), and the
@@ -916,8 +906,7 @@ export function createFeynman(o) {
     const pieces = [];
     const vertices = [];
     const tags = [];
-    const r0 = R();
-    const boson = r0 < 0.3 ? "g" : r0 < 0.5 ? "W+" : r0 < 0.7 ? "W-" : r0 < 0.85 ? "Z" : "H";
+    const boson = ["g", "a", "W+", "W-", "Z", "H"][Math.floor(R() * 6) % 6];
     const trunk = lineOf(boson, from, land, seed + 900, 1.25);
     const beside = (a, b, side, u) => {
       // halfway along, a little off the line
@@ -955,7 +944,8 @@ export function createFeynman(o) {
         );
       });
     };
-    const count = 8 + Math.floor(R() * 4);
+    // a photon sheds a pair each time, so half as often
+    const count = Math.ceil((8 + Math.floor(R() * 4)) / (boson === "a" ? 2 : 1));
     for (let i = 0; i < count; i++) {
       const u = 0.12 + ((i + R() * 0.6) / count) * 0.68;
       const root = [from[0] + dx * u, from[1] + dy * u];
@@ -999,7 +989,7 @@ export function createFeynman(o) {
     const P = (p) => o.math.particles[p] ?? "";
     const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     pop.innerHTML =
-      `<div style="font-weight:600;font-size:11.5px;color:rgb(${RED})">${esc(info.name[k])}</div>` +
+      `<div style="font-weight:600;font-size:11.5px;color:rgb(${RED})">${esc(info.name)}</div>` +
       `<div style="font-size:13.5px;color:rgb(26,24,30);margin-top:6px">${P(v.from)}<span style="margin:0 .45em">${P("to")}</span>${v.to.map(P).join('<span style="margin:0 .28em"></span>')}</div>` +
       `<div style="font-size:13.5px;color:rgb(26,24,30)">${info.term}</div>` +
       `<div>${info.say[k]}</div><i></i>`;
@@ -1009,7 +999,7 @@ export function createFeynman(o) {
     pop.style.opacity = "0";
     bubble = { v, w: pop.offsetWidth, h: pop.offsetHeight };
     requestAnimationFrame(() => bubble && (pop.style.opacity = "1"));
-    o.onLive(info.name[k]);
+    o.onLive(info.name);
   }
   function closeBubble() {
     bubble = null;

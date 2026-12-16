@@ -93,7 +93,7 @@
 <!-- the universes: picking another falls through the horizon into it -->
 <nav
   aria-label={t("universes")}
-  class="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center sm:bottom-7"
+  class="pointer-events-none absolute inset-x-0 bottom-15 flex justify-center lg:bottom-7"
 >
   <ul
     class="pointer-events-auto flex gap-1 text-[13px] font-medium"
