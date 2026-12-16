@@ -40,7 +40,7 @@ const HALO = [
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
  * @param {boolean} [o.perf] show frame timings in the corner (the page's ?perf)
  * @param {string} o.title the site name, announced on Main
- * @param {{ slug: string, title: string, titleEn?: string, date: string, universe: number }[]} o.posts universe is 1..4
+ * @param {{ slug: string, title: string, titleEn?: string, date: string, universe: number, home: boolean }[]} o.posts universe is 1..4; home marks the universe of the post's first tag
  * @param {(lang: "ko" | "en") => { names: string[], label: string }} o.strings
  * @param {"ko" | "en"} o.lang
  * @param {null | "guest" | "user" | "owner"} o.me who is looking (null until known)
@@ -754,7 +754,7 @@ export function createPenrose(o) {
   }
 
   // --- Main: a light cone and the posts inside it -------------------------------
-  // The newest posts of each universe sit on Main, toward that universe's edge. A light cone opens
+  // The newest posts of each universe sit on Main, toward that universe's edge, each post once. A light cone opens
   // from the pointer (from Main's centre when there is none). The posts inside it, the ones a
   // signal from there could reach or could have come from, light up, and the nearest is named.
 
@@ -788,9 +788,13 @@ export function createPenrose(o) {
     for (let c = 1; c <= 4; c++) {
       const dir = Object.keys(OUT).find((key) => OUT[key] === c);
       const [nx, ny] = NRM[dir];
+      // a post with several tags is in each of their universes, but on Main only in its home
+      const mine = [];
+      for (let i = ALL[c].length - 1; i >= 0 && mine.length < SLOT.length; i--)
+        if (ALL[c][i].home) mine.push(i);
       SLOT.forEach(([p, q], n) => {
-        const i = ALL[c].length - 1 - n;
-        if (i < 0) return;
+        const i = mine[n];
+        if (i === undefined) return;
         const was = old.get(`${c} ${ALL[c][i].slug}`);
         dots.push({
           e: restEvent(R * (p * nx - q * ny), R * (p * ny + q * nx)),

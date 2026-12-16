@@ -37,12 +37,14 @@
         title: site.name,
         // a post with several tags is an event in each of their universes
         posts: posts.flatMap((p) =>
-          universesOf(p.category).map((u) => ({
+          universesOf(p.category).map((u, n) => ({
             slug: p.slug,
             title: p.title,
             titleEn: p.en?.title,
             date: p.date,
             universe: UNIVERSES.indexOf(u) + 1,
+            // the first tag's universe is the post's home: the one place Main shows it
+            home: n === 0,
           })),
         ),
         strings,
