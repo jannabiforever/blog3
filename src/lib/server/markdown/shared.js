@@ -51,19 +51,10 @@ export async function renderCodeBlock(code, lang = "text") {
   return `<div class="code-block">${html}${COPY_BUTTON}</div>`;
 }
 
-// mdsvex 0.12 bundles the legacy (pre-micromark) remark parser, so
-// remark-math's micromark extension never fires; math is rendered at the
-// rehype stage instead.
+// Math is rendered at the rehype stage: $inline$ and $$display$$ in text, never in code.
 const MATH = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
 
-/** @param {string} html */
-function escapeBraces(html) {
-  return html.replace(/{/g, "&#123;").replace(/}/g, "&#125;");
-}
-
-/** @param {{ escapeBraces?: boolean }} [options] */
-export function rehypeKatex(options = {}) {
-  const escape = options.escapeBraces ?? false;
+export function rehypeKatex() {
   /** @param {any} tree */
   return (tree) => {
     visit(tree, "text", (/** @type {any} */ node, index, /** @type {any} */ parent) => {
@@ -85,7 +76,7 @@ export function rehypeKatex(options = {}) {
           displayMode: display,
           throwOnError: false,
         });
-        out.push({ type: "raw", value: escape ? escapeBraces(html) : html });
+        out.push({ type: "raw", value: html });
         last = MATH.lastIndex;
       }
       if (out.length === 0) return;

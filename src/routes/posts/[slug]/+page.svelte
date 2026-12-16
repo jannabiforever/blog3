@@ -17,7 +17,6 @@
   const meta = $derived(data.meta);
   // English readers get the English version when there is one, the Korean one otherwise
   const en = $derived(i18n.lang === "en" && Boolean(meta.en));
-  const Content = $derived(en ? data.contentEn : data.content);
   const html = $derived(en ? data.htmlEn : data.html);
   const title = $derived(en ? meta.en!.title : meta.title);
   const readTime = $derived(en ? meta.en!.readTime : meta.readTime);
@@ -64,7 +63,7 @@
         {universeNames} · {meta.date.replaceAll("-", ".")} · {readTime}{koreanOnly
           ? ` · ${t("koreanOnly")}`
           : ""}
-        {#if owner && meta.source === "runtime"}
+        {#if owner}
           ·
           <a
             href={resolve("/write/[slug]", { slug: meta.slug })}
@@ -84,9 +83,7 @@
       {/if}
 
       <Prose>
-        {#if Content}
-          <Content />
-        {:else if html}
+        {#if html}
           <!-- eslint-disable-next-line svelte/no-at-html-tags -->
           {@html html}
         {/if}

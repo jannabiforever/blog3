@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { getAllPosts, getRuntimePostHtml } from "$lib/server/posts";
+import { getAllPosts, getPostHtml } from "$lib/server/posts";
 import { postsCacheHeaders } from "$lib/server/cache";
 import { homeUniverseOf, universesOf } from "$lib/universes";
 import type { PageServerLoad } from "./$types";
@@ -11,12 +11,11 @@ export const load: PageServerLoad = async ({ params, setHeaders }) => {
   const meta = all.find((p) => p.slug === params.slug);
   if (!meta) error(404, `Post “${params.slug}” not found`);
 
-  const runtime = meta.source === "runtime";
   const [html, htmlEn] = await Promise.all([
-    runtime ? getRuntimePostHtml(meta.slug) : null,
-    runtime && meta.en ? getRuntimePostHtml(meta.slug, "en") : null,
+    getPostHtml(meta.slug),
+    meta.en ? getPostHtml(meta.slug, "en") : null,
   ]);
-  if (meta.source === "runtime" && html === null) error(404, `Post “${params.slug}” not found`);
+  if (html === null) error(404, `Post “${params.slug}” not found`);
 
   // Prev/next and the mini diagram stay inside this post's home universe, oldest first.
   const universe = homeUniverseOf(meta.category);

@@ -8,7 +8,7 @@ describe("renderMarkdown", () => {
     expect(html).toContain("<table>");
   });
 
-  it("highlights fenced code with the same block + copy button as mdsvex", async () => {
+  it("highlights fenced code in a block with a copy button", async () => {
     const html = await renderMarkdown("```rust\nfn main() {}\n```\n");
     expect(html).toContain('<div class="code-block"><pre class="shiki one-dark-pro"');
     expect(html).toContain('class="code-copy"');

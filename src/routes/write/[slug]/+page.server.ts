@@ -11,7 +11,6 @@ import {
 } from "$lib/server/editor";
 import { requestTranslation } from "$lib/server/auto-translate";
 import { parseTranslationSource } from "$lib/server/post-source";
-import { fileSlugs } from "$lib/server/posts";
 import { PublishError, publishPost, setTranslation, unpublishPost } from "$lib/server/publish";
 import { getRuntimePost, getRuntimeTranslation, keepTranslationDraft } from "$lib/server/store";
 import type { Actions, PageServerLoad } from "./$types";
@@ -29,12 +28,7 @@ export const load: PageServerLoad = async ({ params }) => {
     getRuntimePost(params.slug),
     getRuntimeTranslation(params.slug),
   ]);
-  if (raw === null) {
-    if (fileSlugs.has(params.slug)) {
-      error(409, "This post lives in the repo (src/post); edit it there.");
-    }
-    error(404, "No such post");
-  }
+  if (raw === null) error(404, "No such post");
   return {
     isNew: false,
     machineEn: rawEn !== null && machineTranslation(params.slug, rawEn) !== null,

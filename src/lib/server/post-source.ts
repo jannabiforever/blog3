@@ -6,13 +6,13 @@ export const isValidSlug = (slug: string) => slug.length <= 100 && SLUG.test(slu
 
 const FRONTMATTER_BLOCK = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 
-export function estimateReadTime(raw: string): string {
+function estimateReadTime(raw: string): string {
   const body = raw.replace(FRONTMATTER_BLOCK, "");
   const words = body.trim().split(/\s+/).filter(Boolean).length;
   return `${Math.max(1, Math.round(words / 200))} min`;
 }
 
-export function decodeFrontmatterAt(where: string, data: unknown): Frontmatter {
+function decodeFrontmatterAt(where: string, data: unknown): Frontmatter {
   try {
     return decodeFrontmatter(data);
   } catch (error) {
