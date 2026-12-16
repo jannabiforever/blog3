@@ -877,12 +877,17 @@ export function createPenrose(o) {
         : cl(1 - (clock - warp.born) / 0.2)
       : 1;
 
-    // the apex: the pointer, kept inside the diamond, or Main's centre when there is none
-    let [tx, ty] = ptr ? [ptr.x, ptr.y] : px(...map(MAIN.t, MAIN.x));
-    const m = (Math.abs(tx - cx) + Math.abs(ty - cy)) / (k * H2 * 0.9);
-    if (m > 1) {
-      tx = cx + (tx - cx) / m;
-      ty = cy + (ty - cy) / m;
+    // the apex: the pointer while it is over the diamond (kept a little inside the rim), Main's
+    // centre when there is none or it is outside
+    let [tx, ty] = px(...map(MAIN.t, MAIN.x));
+    if (ptr) {
+      // 1 on the rim
+      const m = (Math.abs(ptr.x - cx) + Math.abs(ptr.y - cy)) / (k * H2);
+      if (m <= 1) {
+        const f = Math.min(1, 0.9 / m);
+        tx = cx + (ptr.x - cx) * f;
+        ty = cy + (ptr.y - cy) * f;
+      }
     }
     if (!apex.set) {
       apex.x = tx;
