@@ -1,30 +1,119 @@
 <script lang="ts">
-  // The home page's only chrome: language on the left, socials on the right.
+  // The home page's only chrome: language and the view of the posts on the left, socials on
+  // the right. On a phone the views open in a dialog instead of sitting under the language.
   import { i18n, setLang, t, type Lang } from "$lib/i18n.svelte";
   import { site } from "$lib/config";
+  import { VIEWS, setView, view, type View } from "$lib/view.svelte";
 
   const langs: Lang[] = ["en", "ko"];
+  // each view is named for its physicist, whose portrait sits behind the name (credits in
+  // static/views/CREDITS.md)
+  const portrait: Record<View, string> = {
+    penrose: "/views/penrose.jpg",
+    feynman: "/views/feynman.jpg",
+    hawking: "/views/hawking.jpg",
+  };
+
+  let dialog: HTMLDialogElement;
+
+  // the Feynman view is drawn on paper, where the night palette's light text would vanish
+  const ink = $derived(
+    view.current === "feynman"
+      ? "--color-faint: rgba(56,52,58,.62); --color-faint-3: rgba(56,52,58,.45); --color-ink: #1c1a1f; --color-accent: #be4628;"
+      : "",
+  );
+
+  function pick(v: View) {
+    setView(v);
+    dialog?.close();
+  }
 </script>
 
-<div
-  role="group"
-  aria-label={t("language")}
-  class="fixed top-4.5 left-5 z-10 flex items-center gap-0.5 text-[12px] font-medium tracking-[0.1em] text-faint"
->
-  {#each langs as l, i (l)}
-    {#if i > 0}<span aria-hidden="true">/</span>{/if}
-    <button
-      type="button"
-      aria-pressed={i18n.lang === l}
-      onclick={() => setLang(l)}
-      class="px-1.5 py-2.5 uppercase transition-colors hover:text-ink aria-pressed:text-accent"
+{#snippet pill(v: View, big = false, lit = false)}
+  <span
+    aria-hidden="true"
+    class="pointer-events-none absolute inset-y-0 right-0 w-[70%] bg-cover bg-[50%_22%] opacity-45 grayscale transition-opacity duration-200 [mask-image:linear-gradient(to_right,transparent,#000_70%)] group-hover:opacity-70 group-aria-pressed:opacity-80 {lit
+      ? 'opacity-80'
+      : ''}"
+    style="background-image: url({portrait[v]})"
+  ></span>
+  <span class="relative {big ? 'text-[15px]' : ''}">{t(v)}</span>
+{/snippet}
+
+<div class="fixed top-4.5 left-5 z-10 text-[12px] font-medium text-faint" style={ink}>
+  <div role="group" aria-label={t("language")} class="flex items-center gap-0.5 tracking-widest">
+    {#each langs as l, i (l)}
+      {#if i > 0}<span aria-hidden="true">/</span>{/if}
+      <button
+        type="button"
+        aria-pressed={i18n.lang === l}
+        onclick={() => setLang(l)}
+        class="px-1.5 py-2.5 uppercase transition-colors hover:text-ink aria-pressed:text-accent"
+      >
+        {l}
+      </button>
+    {/each}
+  </div>
+
+  <ul aria-label={t("view")} class="mt-2 ml-1 hidden flex-col gap-2 sm:flex">
+    {#each VIEWS as v (v)}
+      <li>
+        <button
+          type="button"
+          aria-pressed={view.current === v}
+          onclick={() => setView(v)}
+          class="group relative flex h-11 w-[124px] items-center overflow-hidden rounded-full border border-faint-3 px-3.5 text-left transition-colors hover:border-faint hover:text-ink aria-pressed:border-accent aria-pressed:text-accent"
+        >
+          {@render pill(v)}
+        </button>
+      </li>
+    {/each}
+  </ul>
+
+  <button
+    type="button"
+    aria-haspopup="dialog"
+    onclick={() => dialog.showModal()}
+    class="group relative mt-2 ml-1 flex h-11 w-[124px] items-center gap-1.5 overflow-hidden rounded-full border border-accent px-3.5 text-accent sm:hidden"
+  >
+    <span class="sr-only">{t("view")}:</span>
+    {@render pill(view.current, false, true)}
+    <svg
+      width="9"
+      height="9"
+      viewBox="0 0 10 10"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.4"
+      class="relative"><path d="M2 3.5l3 3 3-3" /></svg
     >
-      {l}
-    </button>
-  {/each}
+  </button>
 </div>
 
-<nav aria-label="Social" class="fixed top-4.5 right-5 z-10 flex items-center gap-0.5">
+<dialog
+  bind:this={dialog}
+  aria-label={t("view")}
+  onclick={(e) => e.target === dialog && dialog.close()}
+  class="m-auto w-[min(20rem,calc(100vw-3rem))] rounded-xl border border-hair bg-bg/95 p-2 text-ink backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
+>
+  <ul class="flex flex-col gap-2">
+    {#each VIEWS as v (v)}
+      <li>
+        <button
+          type="button"
+          aria-pressed={view.current === v}
+          onclick={() => pick(v)}
+          class="group relative flex h-[68px] w-full items-center overflow-hidden rounded-full border border-hair px-5 text-left transition-colors aria-pressed:border-accent aria-pressed:text-accent"
+        >
+          {@render pill(v, true)}
+        </button>
+      </li>
+    {/each}
+  </ul>
+</dialog>
+
+<nav aria-label="Social" class="fixed top-4.5 right-5 z-10 flex items-center gap-0.5" style={ink}>
   <a
     href={site.social.github}
     rel="me external noopener"

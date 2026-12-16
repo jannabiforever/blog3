@@ -12,6 +12,15 @@ const STRINGS = {
     signIn: "GitHub로 계속",
     diagram:
       "펜로즈 다이어그램 위의 글 지도. 점을 누르면 그 글로 이동하고, 선택한 글을 한 번 더 누르면 열려요. 끌어서 둘러보고, 가장자리를 안쪽으로 끌면 그 너머 우주로 넘어가요.",
+    feynmanDiagram:
+      "파인만 다이어그램 위의 글 지도. 한 주제가 한 가닥이고, 글은 가닥 위의 점이에요. 점을 누르면 선택하고, 한 번 더 누르면 열려요. 아래에서 주제를 고르면 그 주제의 가닥으로 넘어가요.",
+    hawkingDiagram:
+      "블랙홀 둘레의 글 지도. 한 주제가 한 우주이고, 글은 블랙홀에서 풀려나오는 곡선 위의 점이에요. 점을 누르면 선택하고, 한 번 더 누르면 열려요. 끌거나 화살표 키로 글을 넘기고, 아래에서 주제를 고르면 사건의 지평선을 지나 그 주제의 우주로 넘어가요.",
+    universes: "주제",
+    view: "보기",
+    penrose: "펜로즈",
+    feynman: "파인만",
+    hawking: "호킹",
     universe: "우주",
     back: "다이어그램으로 돌아가기",
     prev: "이전 글",
@@ -64,6 +73,15 @@ const STRINGS = {
     signIn: "Continue with GitHub",
     diagram:
       "Posts on a Penrose diagram. Click a dot to move to it, click the selected one again to open it. Drag to look around; drag an edge inward to cross into the universe beyond it.",
+    feynmanDiagram:
+      "Posts on a Feynman diagram. Each topic is one strand and each post a dot on it. Click a dot to select it, click it again to open it. Pick a topic below to cross to its strand.",
+    hawkingDiagram:
+      "Posts around a black hole. Each topic is a universe and each post a dot on the curve winding out of the hole. Click a dot to select it, click it again to open it. Drag or use the arrow keys to move through the posts; pick a topic below to fall through the horizon into its universe.",
+    universes: "Topics",
+    view: "View",
+    penrose: "Penrose",
+    feynman: "Feynman",
+    hawking: "Hawking",
     universe: "universe",
     back: "Back to the diagram",
     prev: "Previous",
