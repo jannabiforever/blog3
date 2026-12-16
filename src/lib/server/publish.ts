@@ -6,7 +6,6 @@ import {
   stampPublishedAt,
   type ParsedPost,
 } from "./post-source";
-import { fileSlugs } from "./posts";
 import {
   deleteReactions,
   deleteRuntimePost,
@@ -33,9 +32,6 @@ const RESERVED = new Set(["new", "login", "preview", "images"]);
 export function checkSlug(slug: string) {
   if (!isValidSlug(slug) || RESERVED.has(slug)) {
     throw new PublishError(400, "Slug must be lowercase letters and digits separated by hyphens");
-  }
-  if (fileSlugs.has(slug)) {
-    throw new PublishError(409, `“${slug}” is a build-time post in src/post; edit it in the repo`);
   }
 }
 
@@ -99,7 +95,7 @@ export async function setTranslation(slug: string, raw: string | null): Promise<
 
 export async function unpublishPost(slug: string): Promise<{ cachePurged: boolean }> {
   checkSlug(slug);
-  if ((await getRuntimePost(slug)) === null) throw new PublishError(404, "No such runtime post");
+  if ((await getRuntimePost(slug)) === null) throw new PublishError(404, "No such post");
   await deleteRuntimePost(slug);
   await deleteRuntimeTranslation(slug);
   await deleteTranslationDraft(slug);

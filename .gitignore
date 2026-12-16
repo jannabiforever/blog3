@@ -5,7 +5,7 @@ node_modules
 /.svelte-kit
 /package
 .netlify
-# Runtime posts published against `pnpm dev`
+# Posts published against `pnpm dev` (the local stand-in for Netlify Blobs)
 /.runtime-posts
 
 # Env
