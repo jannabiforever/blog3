@@ -39,9 +39,9 @@ const mix = (a, b, f) => a + (b - a) * f;
  * @param {HTMLCanvasElement} o.canvas
  * @param {HTMLCanvasElement} o.paper drawn once per size, under the canvas
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
- * @param {HTMLElement} o.board a layer under the canvas for the typeset equations
+ * @param {HTMLElement} o.board a layer under the canvas for the particles' typeset names
  * @param {HTMLElement} o.pop the box a clicked vertex's term is shown in
- * @param {{ board: string[], terms: Record<string, string>, particles: Record<string, string> }} o.math KaTeX HTML
+ * @param {{ vertices: Record<string, { name: string[], term: string, say: string[] }>, particles: Record<string, string> }} o.math KaTeX HTML
  * @param {{ slug: string, title: string, titleEn?: string, date: string, lines: number[] }[]} o.posts oldest first; lines are 0..3
  * @param {(lang: "ko" | "en") => string[]} o.names the universes' names
  * @param {"ko" | "en"} o.lang
@@ -663,15 +663,12 @@ export function createFeynman(o) {
     if (trail && !trip) {
       drawLine(trail.trunk, T, 1);
       drawTree(trail.tree, 1);
-      drawMath(trail.math, 1);
     } else {
-      hideMath(trail?.math);
       hideMath(trail?.tree.tags);
     }
     if (trip) {
       drawLine(trip.trunk, T, reach);
       drawTree(trip.tree, reach);
-      drawMath(trip.math, reach);
     }
     // paper grain lifts graphite off at random, the texture of a pencil line
     ink.save();
@@ -727,7 +724,6 @@ export function createFeynman(o) {
     else o.onLive(names[to]);
     if (reduce) {
       here = B;
-      dropMath(trail?.math);
       dropMath(trail?.tree.tags);
       trail = null;
       settle(true);
@@ -744,7 +740,6 @@ export function createFeynman(o) {
       cam: { ...cam },
       rest: rest(B),
       ...tree(from, land, 4100 + to * 7 + (it?.post ?? 0)),
-      math: blackboard(from, land, 4200 + to * 7 + (it?.post ?? 0)),
     };
     slide = null;
     kick();
@@ -990,184 +985,31 @@ export function createFeynman(o) {
     return stroke([p(5.5, 2.5), p(3, 0), p(5.5, -2.5)], seed, 0, 1, { width: 1 });
   }
 
-  // --- the working behind it ----------------------------------------------------------
-  // While the branches grow, the sums they stand for are written faintly beside them: the path
-  // integral for the amplitude, the SU(2) algebra its gluons carry, the propagators. They come
-  // typeset (KaTeX, from the server) and sit in their own layer on the paper, under the pencil,
-  // moved with the camera.
-  function blackboard(from, land, seed) {
-    const R = rng(seed);
-    const dx = land[0] - from[0];
-    const dy = land[1] - from[1];
-    const L = Math.hypot(dx, dy) || 1;
-    const board = o.math.board;
-    // a different handful each trip, few enough that they stay clear of each other
-    const n = Math.min(board.length, portrait ? 6 : 9);
-    const order = board
-      .map((_, i) => i)
-      .sort(() => R() - 0.5)
-      .slice(0, n);
-    return order.map((e, i) => {
-      const el = document.createElement("div");
-      el.innerHTML = board[e];
-      Object.assign(el.style, {
-        position: "absolute",
-        left: "0",
-        top: "0",
-        width: "max-content",
-        transformOrigin: "0 0",
-        fontSize: `${14.5 + R() * 2.5}px`,
-        opacity: "0.46",
-        visibility: "hidden",
-      });
-      const display = el.firstElementChild;
-      if (display) display.style.margin = "0";
-      o.board.append(el);
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
-      el.style.display = "none";
-      el.style.visibility = "";
-      const u = 0.08 + (i / n) * 0.74 + R() * 0.03;
-      const side = i % 2 ? 1 : -1;
-      // off the path by more than half its width, so it sits beside the branches, not on them
-      const off = side * (w * 0.5 + 70 + R() * 60);
-      const at = [from[0] + dx * u - (dy / L) * off, from[1] + dy * u + (dx / L) * off];
-      return { el, w, h, at, u, tilt: (R() - 0.5) * 0.05 };
-    });
-  }
-
-  /** written left to right as the head passes */
-  function drawMath(list, reach) {
-    for (const m of list) {
-      const f = clamp((reach - m.u + 0.1) / 0.16, 0, 1);
-      if (f <= 0) {
-        m.el.style.display = "none";
-        continue;
-      }
-      const [sx, sy] = toScreen(...m.at);
-      m.el.style.display = "";
-      m.el.style.transform = `translate(${sx}px, ${sy}px) scale(${cam.z}) rotate(${m.tilt}rad) translate(${-m.w / 2}px, ${-m.h / 2}px)`;
-      m.el.style.clipPath = f < 1 ? `inset(-6px ${(1 - f) * 100}% -6px -6px)` : "";
-    }
-  }
   const hideMath = (list) => list?.forEach((m) => (m.el.style.display = "none"));
   const dropMath = (list) => list?.forEach((m) => m.el.remove());
 
   // --- what a vertex stands for --------------------------------------------------------
-  // its term comes typeset from the server (o.math.terms); here, what to call it and one line
-  const TERMS = {
-    qqg: {
-      name: ["강한 상호작용 · 쿼크–글루온", "Strong · quark–gluon"],
-      say: [
-        "쿼크가 글루온을 내거나 흡수하고, 글루온은 쿼크쌍이 된다. 색이 Tᵃ만큼 돈다.",
-        "A quark emits or absorbs a gluon, or a gluon turns into a pair; colour turns by Tᵃ.",
-      ],
-    },
-    ggg: {
-      name: ["강한 상호작용 · 세 글루온", "Strong · three gluons"],
-      say: [
-        "글루온이 글루온과 직접 붙는다. SU(3)가 비가환이라 −¼G²에서 나오는 항.",
-        "Gluons couple to gluons directly: the non-abelian part of −¼G².",
-      ],
-    },
-    gggg: {
-      name: ["강한 상호작용 · 네 글루온", "Strong · four gluons"],
-      say: [
-        "−¼G²의 g² 차수 항. 네 글루온이 한 점에서 만난다.",
-        "The g² piece of −¼G²: four gluons meet at one point.",
-      ],
-    },
-    ffa: {
-      name: ["전자기 상호작용", "Electromagnetic"],
-      say: [
-        "전하 Q를 가진 페르미온이 광자와 붙는다. 맛은 바뀌지 않는다.",
-        "A fermion of charge Q couples to the photon. Flavour stays.",
-      ],
-    },
-    ffZ: {
-      name: ["약한 상호작용 · 중성 흐름", "Weak · neutral current"],
-      say: [
-        "Z는 맛을 바꾸지 않고 붙는다. 중성미자도 여기에는 붙는다.",
-        "The Z couples without changing flavour, to neutrinos too.",
-      ],
-    },
-    lnW: {
-      name: ["약한 상호작용 · 전하 흐름 (렙톤)", "Weak · charged current (leptons)"],
-      say: [
-        "W가 전하 렙톤과 그 중성미자를 잇는다. 왼손 성분만 참여한다.",
-        "The W joins a charged lepton to its neutrino. Only left-handed parts take part.",
-      ],
-    },
-    qqW: {
-      name: ["약한 상호작용 · 전하 흐름 (쿼크)", "Weak · charged current (quarks)"],
-      say: [
-        "W가 위 쿼크와 아래 쿼크를 잇는다. 세대가 섞이는 정도는 CKM 행렬 V가 정한다.",
-        "The W joins an up-type to a down-type quark; the CKM matrix V sets the mixing.",
-      ],
-    },
-    ffH: {
-      name: ["유카와 결합", "Yukawa coupling"],
-      say: [
-        "힉스는 질량에 비례해 페르미온과 붙는다. 무거울수록 세다.",
-        "The Higgs couples to a fermion in proportion to its mass.",
-      ],
-    },
-    WWa: {
-      name: ["전기약 게이지 · WWγ", "Electroweak gauge · WWγ"],
-      say: [
-        "W는 전하가 있어서 광자와 붙는다. W_μν = ∂_μW_ν − ∂_νW_μ.",
-        "The W is charged, so it couples to the photon. W_μν = ∂_μW_ν − ∂_νW_μ.",
-      ],
-    },
-    WWZ: {
-      name: ["전기약 게이지 · WWZ", "Electroweak gauge · WWZ"],
-      say: [
-        "SU(2)가 비가환이라 생기는 게이지 보손끼리의 결합.",
-        "Gauge bosons coupling to each other, because SU(2) is non-abelian.",
-      ],
-    },
-    WWH: {
-      name: ["힉스–W", "Higgs–W"],
-      say: [
-        "W가 질량을 얻는 바로 그 항에서 나온다. 세기는 W의 질량에 비례한다.",
-        "From the very term that gives the W its mass; its strength goes as that mass.",
-      ],
-    },
-    ZZH: {
-      name: ["힉스–Z", "Higgs–Z"],
-      say: [
-        "Z가 질량을 얻는 항에서 나온다. 세기는 Z의 질량에 비례한다.",
-        "From the term that gives the Z its mass; its strength goes as that mass.",
-      ],
-    },
-    HHH: {
-      name: ["힉스 자체 결합", "Higgs self-coupling"],
-      say: [
-        "힉스 퍼텐셜 λ(φ†φ)²을 진공 기댓값 v 주변에서 전개하면 나온다.",
-        "From expanding the potential λ(φ†φ)² about the vacuum value v.",
-      ],
-    },
-  };
+  // its name, term and a line about it come typeset from the server (o.math.vertices)
   const pop = o.pop;
   let bubble = null; // the vertex whose term is shown, its box's size once filled
 
   function openBubble(v) {
     const k = lang === "en" ? 1 : 0;
-    const info = TERMS[v.type];
+    const info = o.math.vertices[v.type];
     const P = (p) => o.math.particles[p] ?? "";
     const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     pop.innerHTML =
       `<div style="font-weight:600;font-size:11.5px;color:rgb(${RED})">${esc(info.name[k])}</div>` +
-      `<div style="font-size:14px;color:rgb(26,24,30);margin-top:5px">${P(v.from)} <span style="opacity:.6;margin:0 .3em">→</span> ${v.to.map(P).join("&ensp;")}</div>` +
-      `<div style="font-size:13.5px;color:rgb(26,24,30);margin:2px 0 4px">${o.math.terms[v.type]}</div>` +
-      `<div>${esc(info.say[k])}</div><i></i>`;
+      `<div style="font-size:13.5px;color:rgb(26,24,30);margin-top:6px">${P(v.from)}<span style="margin:0 .45em">${P("to")}</span>${v.to.map(P).join('<span style="margin:0 .28em"></span>')}</div>` +
+      `<div style="font-size:13.5px;color:rgb(26,24,30)">${info.term}</div>` +
+      `<div>${info.say[k]}</div><i></i>`;
     const display = pop.querySelector(".katex-display");
-    if (display) Object.assign(display.style, { margin: ".45em 0 .35em", textAlign: "left" });
+    if (display) Object.assign(display.style, { margin: ".7em 0 .6em", textAlign: "left" });
     pop.style.display = "block";
     pop.style.opacity = "0";
     bubble = { v, w: pop.offsetWidth, h: pop.offsetHeight };
     requestAnimationFrame(() => bubble && (pop.style.opacity = "1"));
-    o.onLive(`${info.name[k]}: ${info.say[k]}`);
+    o.onLive(info.name[k]);
   }
   function closeBubble() {
     bubble = null;
@@ -1240,12 +1082,10 @@ export function createFeynman(o) {
     const pts = [trip.from, trip.land, ...trip.tree.vertices.map((v) => v.at)];
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
-    dropMath(trail?.math);
     dropMath(trail?.tree.tags);
     trail = {
       trunk: trip.trunk,
       tree: trip.tree,
-      math: trip.math,
       box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
     };
     trip = null;

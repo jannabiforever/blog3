@@ -18,8 +18,11 @@
     onOpen,
   }: {
     posts: Post[];
-    /** KaTeX HTML from the server: the board behind the branches and each vertex's term */
-    math: { board: string[]; terms: Record<string, string>; particles: Record<string, string> };
+    /** KaTeX HTML from the server: what each kind of vertex stands for, and particle names */
+    math: {
+      vertices: Record<string, { name: string[]; term: string; say: string[] }>;
+      particles: Record<string, string>;
+    };
     select?: string | null;
     onOpen: (slug: string) => void;
   } = $props();
@@ -90,7 +93,7 @@
       ? 'opacity-100'
       : 'opacity-0'}"
   ></canvas>
-  <!-- the equations sit on the paper, under the pencil -->
+  <!-- the particles' names sit on the paper, under the pencil -->
   <div
     bind:this={board}
     aria-hidden="true"
