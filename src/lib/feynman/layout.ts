@@ -1,17 +1,14 @@
 // The Feynman view shows one universe at a time as a single particle line (a strand) running
 // forward in time. Its posts are vertices on the strand, one time step apart, oldest first; each
-// sends a photon out to where its title is written. A post that also belongs to other universes
-// sends a gluon toward each of them, and following one carries the view over to that strand.
+// sends a photon out to where its title is written.
 
 export interface StrandPost {
   /** index into the posts given, oldest first */
   post: number;
   /** time along the strand: 1 for its oldest post, then one step each */
   s: number;
-  /** which side of the strand the title hangs on; gluons leave from the other side */
+  /** which side of the strand the title hangs on */
   side: 1 | -1;
-  /** the other universes this post belongs to */
-  others: number[];
 }
 
 /**
@@ -29,8 +26,7 @@ export function strand(
   posts.forEach((lines, post) => {
     if (!lines.includes(line)) return;
     const side = !alternate ? 1 : out.length % 2 === 0 ? first : (-first as 1 | -1);
-    const others = [...new Set(lines)].filter((l) => l !== line).sort((a, b) => a - b);
-    out.push({ post, s: out.length + 1, side, others });
+    out.push({ post, s: out.length + 1, side });
   });
   return out;
 }

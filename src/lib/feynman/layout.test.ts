@@ -12,10 +12,6 @@ describe("feynman strand", () => {
     ]);
   });
 
-  it("lists the other universes a post belongs to", () => {
-    expect(strand(POSTS, 0).map((p) => p.others)).toEqual([[], [1], [2, 3]]);
-  });
-
   it("alternates title sides, or keeps them on one side", () => {
     expect(strand(POSTS, 0).map((p) => p.side)).toEqual([-1, 1, -1]);
     expect(strand(POSTS, 0, true, 1).map((p) => p.side)).toEqual([1, -1, 1]);

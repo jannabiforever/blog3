@@ -3,11 +3,10 @@
 //
 // The Feynman view of the home page, drawn in pencil on recycled paper. One universe is shown at
 // a time, as a single particle line (a strand) running forward in time; its posts are vertices
-// that each send a photon out to where the title is written (see layout.ts). A post that also
-// belongs to other universes sends a short gluon toward each of them. Following one (or picking
-// another universe) zooms in on the vertex, the gluon reaches far out, and the camera rides its
-// head until it attaches to the other universe's strand, whose posts are then written out from
-// where it landed.
+// that each send a photon out to where the title is written (see layout.ts). Picking another
+// universe pops a boson out of the strand at the selected post; the view zooms in on it, it
+// reaches far out with the camera riding its head, branching on the way, and attaches to the
+// other universe's strand, whose posts are then written out from where it landed.
 //
 // Landscape screens run time left to right, portrait ones bottom to top. Nothing moves once the
 // drawing is done, so the loop stops and only input repaints.
@@ -23,8 +22,10 @@ const LINES = 4;
 const WOBBLE = 0.55;
 // the close-up while riding a gluon
 const CLOSE = 2.3;
-// travel phases, in seconds: zoom in on the vertex, ride the gluon, land and zoom out
-const ZOOM_IN = 0.5;
+// travel phases, in seconds: a boson pops out of the strand, the view zooms in on it, rides
+// it as it reaches out, then lands and zooms out
+const POP = 0.3;
+const ZOOM_IN = 0.45;
 const RIDE = 1.15;
 const LAND = 0.8;
 
@@ -310,14 +311,6 @@ export function createFeynman(o) {
   }
 
   // --- a strand, in the order the pencil writes it ----------------------------------
-  /** where post k's gluon toward its j-th other universe points (unit vector, world) */
-  function stubDir(it, j) {
-    const m = it.others.length;
-    const a = 0.32 + (j - (m - 1) / 2) * 0.8;
-    return [Math.sin(a), -it.side * Math.cos(a)];
-  }
-  const STUB = 74;
-
   function build(S) {
     const [ox, oy] = S.origin;
     const P = (s, y = 0) => [ox + s * S.step, oy + y];
@@ -328,7 +321,6 @@ export function createFeynman(o) {
     S.when = (s) => when(s, S.postsAt);
     S.strokes = [];
     S.marks = [];
-    S.stubs = [];
     const a = -0.3;
     const b = n + 1.3;
     const lineFrom = (s) => (S.lineAt === null ? -1e6 : when(s, S.lineAt));
@@ -368,14 +360,6 @@ export function createFeynman(o) {
       it.v = v;
       it.end = end;
       it.done = t + 0.3;
-      it.stubs = it.others.map((to, j) => {
-        const [ux, uy] = stubDir(it, j);
-        const tip = [v[0] + ux * STUB, v[1] + uy * STUB];
-        const st = stroke(coil(v, tip), 2000 + it.post * 23 + to, t + 0.12, t + 0.45, { width: 1 });
-        const stub = { to, tip, dir: [ux, uy], stroke: st, at: t + 0.45, item: i };
-        S.stubs.push(stub);
-        return stub;
-      });
     });
     placeLabels(S);
   }
@@ -445,23 +429,11 @@ export function createFeynman(o) {
     }
   }
 
-  /** small names at the gluons' tips, and the strand's own name at its start */
-  function drawNames(S, T, skip) {
+  /** the strand's own name at its start */
+  function drawNames(S, T) {
     const z = cam.z;
     ink.save();
     ink.textBaseline = "middle";
-    for (const st of S.stubs) {
-      if (st === skip) continue;
-      const f = clamp((T - st.at) / 0.3, 0, 1);
-      if (f <= 0) continue;
-      const [sx, sy] = toScreen(st.tip[0] + st.dir[0] * 10, st.tip[1] + st.dir[1] * 10);
-      ink.setTransform(z * d, 0, 0, z * d, sx * d, sy * d);
-      ink.font = `500 11px ${FONT}`;
-      const w = ink.measureText(names[st.to]).width;
-      ink.globalAlpha = f;
-      ink.fillStyle = "rgba(60,56,62,.62)";
-      ink.fillText(names[st.to], -w / 2, 0);
-    }
     const f = clamp((T - (S.lineAt ?? -1e6)) / 0.35, 0, 1);
     if (f > 0) {
       const [sx, sy] = toScreen(S.origin[0] - 0.3 * S.step, S.origin[1]);
@@ -476,10 +448,9 @@ export function createFeynman(o) {
     ink.restore();
   }
 
-  function drawStrand(S, T, skip) {
+  function drawStrand(S, T) {
     useCamera();
     for (const s of S.strokes) drawStroke(s, T);
-    for (const st of S.stubs) if (st !== skip) drawStroke(st.stroke, T);
     for (const m of S.marks) {
       if (T < m.at) continue;
       const sel = m.item >= 0 && m.item === S.cur;
@@ -626,23 +597,30 @@ export function createFeynman(o) {
     grain.setTransform(new DOMMatrix().scale(1 / d));
   }
 
-  /** where the camera is during a trip, and how far the gluon has reached (0..1) */
+  /** where the camera is during a trip, and how far the boson has reached (0..1) */
   function tripAt(T) {
     const τ = T - trip.start;
-    const close = { x: trip.from[0], y: trip.from[1], z: CLOSE };
-    if (τ < ZOOM_IN) {
-      const f = ease(τ / ZOOM_IN);
+    const pop = trip.pop;
+    if (τ < POP) {
+      // out it springs, a little past its length and back
+      const f = clamp(τ / POP, 0, 1);
+      const back = 1 + 2.4 * Math.pow(f - 1, 3) + 1.4 * Math.pow(f - 1, 2);
+      return { c: { ...trip.cam }, u: pop * back };
+    }
+    const tip = [mix(trip.from[0], trip.land[0], pop), mix(trip.from[1], trip.land[1], pop)];
+    if (τ < POP + ZOOM_IN) {
+      const f = ease((τ - POP) / ZOOM_IN);
       return {
         c: {
-          x: mix(trip.cam.x, close.x, f),
-          y: mix(trip.cam.y, close.y, f),
+          x: mix(trip.cam.x, tip[0], f),
+          y: mix(trip.cam.y, tip[1], f),
           z: mix(trip.cam.z, CLOSE, f),
         },
-        u: 0,
+        u: pop,
       };
     }
-    if (τ < ZOOM_IN + RIDE) {
-      const u = ease((τ - ZOOM_IN) / RIDE);
+    if (τ < POP + ZOOM_IN + RIDE) {
+      const u = mix(pop, 1, ease((τ - POP - ZOOM_IN) / RIDE));
       // pulled back a little mid-flight, so the distance reads
       const z = CLOSE - 0.8 * Math.sin(Math.PI * u);
       return {
@@ -650,7 +628,7 @@ export function createFeynman(o) {
         u,
       };
     }
-    const g = ease((τ - ZOOM_IN - RIDE) / LAND);
+    const g = ease((τ - POP - ZOOM_IN - RIDE) / LAND);
     const r = trip.rest;
     return {
       c: { x: mix(trip.land[0], r.x, g), y: mix(trip.land[1], r.y, g), z: mix(CLOSE, r.z, g) },
@@ -665,7 +643,7 @@ export function createFeynman(o) {
       const at = tripAt(T);
       Object.assign(cam, at.c);
       reach = at.u;
-      if (T - trip.start >= ZOOM_IN + RIDE + LAND) finishTrip();
+      if (T - trip.start >= POP + ZOOM_IN + RIDE + LAND) finishTrip();
     } else if (slide) {
       const f = ease((T - slide.at) / 0.45);
       cam.x = mix(slide.from, slide.to, f);
@@ -675,10 +653,8 @@ export function createFeynman(o) {
     ink.clearRect(0, 0, inkCv.width, inkCv.height);
     ink.lineCap = "round";
     ink.lineJoin = "round";
-    const skipHere = trip?.stub ?? null;
-    const skipThere = trail?.skip ?? null;
-    if (here) drawStrand(here, T, trip ? skipHere : skipThere);
-    if (there) drawStrand(there, T, trip?.skip);
+    if (here) drawStrand(here, T);
+    if (there) drawStrand(there, T);
     useCamera();
     if (trail && !trip) {
       drawStroke(trail.stroke, T, 1);
@@ -699,7 +675,7 @@ export function createFeynman(o) {
     ink.restore();
     for (const S of [here, there]) {
       if (!S) continue;
-      drawNames(S, T, S === here ? (trip ? skipHere : skipThere) : trip?.skip);
+      drawNames(S, T);
       drawLabels(S, T);
     }
 
@@ -710,15 +686,15 @@ export function createFeynman(o) {
 
   // --- trips between strands ------------------------------------------------------
   /**
-   * Leave for universe `to`: along the given gluon of a post that belongs there too, or else
-   * from the selected post. The other strand waits where the gluon is heading, already drawn;
-   * its posts are written out from where the gluon attaches.
+   * Leave for universe `to`: a boson pops out of the strand at the selected post and carries the
+   * view over. The other strand waits where it is heading, already drawn; its posts are written
+   * out from where the boson attaches, starting at the post nearest in time.
    */
-  function go(to, stub = null) {
+  function go(to) {
     if (trip || !here || to === here.line || to < 0 || to >= LINES) return;
     const T = clock();
     const S = here;
-    const it = stub ? S.items[stub.item] : S.cur >= 0 ? S.items[S.cur] : null;
+    const it = S.cur >= 0 ? S.items[S.cur] : null;
     const from = it ? it.v : [S.origin[0] + ((S.n + 1) * S.step) / 2, S.origin[1]];
     // Straight out from the side away from this post's title. The other strand's titles are
     // set so the one it lands on hangs away from the gluon, which stays drawn there. On a
@@ -735,7 +711,7 @@ export function createFeynman(o) {
     const first = j >= 0 && j % 2 === 1 ? -away : away;
     const sj = j >= 0 ? items[j].s : (items.length + 1) / 2;
     const stepB = stepFor(items.length);
-    const landAt = T + (reduce ? 0 : ZOOM_IN + RIDE);
+    const landAt = T + (reduce ? 0 : POP + ZOOM_IN + RIDE);
     const B = makeStrand(to, null, landAt, sj, j, [land[0] - sj * stepB, land[1]], first);
     o.onUniverse(to);
     if (j >= 0)
@@ -748,15 +724,13 @@ export function createFeynman(o) {
       kick();
       return;
     }
-    // the landing post's own gluon back toward where it came from is this one
-    const skip = j >= 0 ? (B.items[j].stubs.find((st) => st.to === S.line) ?? null) : null;
     there = B;
     trip = {
       start: T,
       from,
       land,
-      stub,
-      skip,
+      // the length it first springs out to, as a share of the whole way
+      pop: Math.min(0.2, 70 / far),
       cam: { ...cam },
       rest: rest(B),
       glu: stroke(coil(from, land), 4000 + to * 7 + (it?.post ?? 0), 0, 1, { width: 1.3 }),
@@ -1005,7 +979,7 @@ export function createFeynman(o) {
   function finishTrip() {
     here = there;
     there = null;
-    trail = { stroke: trip.glu, tree: trip.tree, math: trip.math, skip: trip.skip };
+    trail = { stroke: trip.glu, tree: trip.tree, math: trip.math };
     trip = null;
     Object.assign(cam, rest(here));
   }
@@ -1072,11 +1046,6 @@ export function createFeynman(o) {
       near(it.end, 22, { item: i });
       near(it.v, 16, { item: i });
     });
-    for (const st of S.stubs) {
-      if (st === trail?.skip) continue;
-      near(st.tip, 26, { stub: st });
-      near([st.tip[0] + st.dir[0] * 12, st.tip[1] + st.dir[1] * 12], 26, { stub: st });
-    }
     if (best) return best;
     // a written title is as good as its vertex
     for (const b of S.labels) {
@@ -1127,8 +1096,7 @@ export function createFeynman(o) {
     if (was.moved || e.type === "pointercancel") return;
     const h = hit(...local(e));
     if (!h) return;
-    if (h.stub) go(h.stub.to, h.stub);
-    else if (h.item === here.cur) o.onOpen(posts[here.items[h.item].post].slug);
+    if (h.item === here.cur) o.onOpen(posts[here.items[h.item].post].slug);
     else select(h.item);
   }
   function onWheel(e) {
