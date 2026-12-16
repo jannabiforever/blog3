@@ -65,11 +65,11 @@ export const LOOKS = [
 ];
 
 // falling through, in seconds: the dive, the dark inside, and coming out the other side
-const DIVE = 1.15;
+const DIVE = 1.7;
 const DARK = 0.3;
 const RISE = 1.7;
-// the dive ends where the shadow has swallowed the whole view
-const DEEP = 2.3;
+// the dive ends close over the horizon, where the shadow has swallowed the whole view
+const DEEP = 3;
 // how far off the next universe's hole is first seen, in resting distances
 const FAR = 3.2;
 
@@ -133,8 +133,9 @@ export function createHawking(o) {
   let drag = null;
   let hover = -1;
   let snapTimer = 0;
-  // the camera and the 2D layer's share in it: scale about the hole (k), alpha, and labels' alpha
-  const V = { dist: REST, zoom: 1, win: Infinity, gain: 1, k: 1, oa: 1, gate: 1 };
+  // the camera (warp: how far the sky is pulled into arcs, 1 while falling through) and the
+  // 2D layer's share in it: scale about the hole (k), alpha, and labels' alpha
+  const V = { dist: REST, zoom: 1, win: Infinity, gain: 1, warp: 0, k: 1, oa: 1, gate: 1 };
 
   // --- text ------------------------------------------------------------------------
   const sprites = new Map();
@@ -381,6 +382,7 @@ export function createHawking(o) {
     V.zoom = 1;
     V.win = Infinity;
     V.gain = 1;
+    V.warp = 0;
     V.k = 1;
     V.oa = 1;
     V.gate = 1;
@@ -402,15 +404,19 @@ export function createHawking(o) {
         }
       } else if (t < DIVE) {
         const u = t / DIVE;
-        V.dist = REST * (DEEP / REST) ** (u * u * u);
-        V.zoom = 1 + 1.6 * u * u;
+        // no zooming in: the hole grows only because it is near, so the sky around it stays
+        // in view and is seen wrapping round the shadow for most of the fall
+        V.dist = REST * (DEEP / REST) ** (u ** 1.6);
+        V.zoom = 1;
         V.win = Infinity;
-        V.gain = 1 - smooth((u - 0.8) / 0.2);
+        V.gain = 1 - smooth((u - 0.86) / 0.14);
+        V.warp = smooth(u / 0.5);
         // the posts go in first
-        pos = mix(trip.pos0, items.length + 2, u * u);
-        V.k = 1 + 2.2 * u * u * u;
-        V.oa = 1 - smooth(u / 0.65);
-        V.gate = 1 - smooth(u / 0.3);
+        const v = Math.min(1, u / 0.6);
+        pos = mix(trip.pos0, items.length + 2, v * v);
+        V.k = 1 + 2.2 * v * v * v;
+        V.oa = 1 - smooth(v / 0.65);
+        V.gate = 1 - smooth(v / 0.3);
       } else if (t < DIVE + DARK) {
         if (!trip.swapped) swap();
         V.gain = 0;
@@ -424,6 +430,7 @@ export function createHawking(o) {
         const wu = u / 0.86;
         V.win = wu >= 1 ? Infinity : diag * (0.01 + 3 * wu ** 2.6);
         V.gain = 1;
+        V.warp = 1 - smooth((u - 0.12) / 0.6);
         V.k = (V.zoom * shadowAt(V.dist)) / shadowAt(REST);
         pos = mix(items.length + 1.5, Math.max(0, cur), easeOut((u - 0.22) / 0.78));
         V.oa = smooth((u - 0.2) / 0.35);
@@ -655,6 +662,7 @@ export function createHawking(o) {
         zoom: V.zoom,
         win: V.win,
         gain: V.gain,
+        warp: V.warp,
         time: reduce ? 0 : clock() - born,
         look: LOOKS[uni],
       });

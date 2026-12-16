@@ -34,6 +34,7 @@ uniform float uTime;
 uniform float uShadow;  // the shadow's radius on screen right now, CSS px
 uniform float uWin;     // radius of the opening the next universe is seen through, CSS px
 uniform float uGain;
+uniform float uWarp;    // 0 at rest, 1 while falling through
 uniform float uSeed;
 uniform float uOuter;   // the disk's outer edge
 uniform vec3 uLo;
@@ -107,15 +108,31 @@ vec3 starLayer(vec3 d, float scale, float size, float keep) {
   return tint * b * (0.22 + 1.5 * m * m * m * m);
 }
 
-vec3 sky(vec3 d) {
+// far is how much of the ray's turn round the hole is left out: 1 for a ray barely bent, 0 for
+// one bent right round, whose stars are squeezed too small to draw one by one
+vec3 sky(vec3 d, float far) {
   // a pixel's width in direction space, so a star stays about a pixel wide at any zoom
   float px = 1.0 / uFocal;
-  vec3 c = starLayer(d, 46.0, max(0.03, 46.0 * px * 1.15), 0.7) * 1.25;
-  c += starLayer(d, 97.0, max(0.05, 97.0 * px * 0.95), 0.4) * 0.75;
+  // close to the hole the sky is squeezed so hard across the shadow's edge that a star a pixel
+  // wide would thin out to nothing: there they are drawn larger, and come out as long arcs
+  float big = 1.0 + 1.1 * uWarp;
+  vec3 c = starLayer(d, 46.0, max(0.03, 46.0 * px * 1.15) * big, 0.7) * 1.25;
+  c += starLayer(d, 97.0, max(0.05, 97.0 * px * 0.95) * big, 0.4) * 0.75;
   float n = noise3(d * 2.1 + uSeed) * 0.62 + noise3(d * 5.3 - uSeed) * 0.38;
   n = smoothstep(0.45, 0.95, n);
-  c += mix(uLo, uMid, 0.35) * n * n * 0.05;
-  return c;
+  vec3 cloud = mix(uLo, uMid, 0.35) * n * n * 0.05;
+  if (uWarp > 0.002) {
+    // light falling towards the hole gains energy: fainter stars and the clouds between them
+    // come up, which is what shows the stretching
+    c += starLayer(d.zxy, 33.0, 0.05 * big, 1.0) * 1.1 * uWarp;
+    c += starLayer(d.yzx, 67.0, 0.075 * big, 1.0) * 0.8 * uWarp;
+    float f = noise3(d * 8.7 + uSeed) * 0.6 + noise3(d * 19.0 - uSeed) * 0.4;
+    cloud = cloud * (1.0 + 4.0 * uWarp) + mix(uMid, uHi, 0.35) * f * f * f * (0.25 + n) * 0.3 * uWarp;
+    c *= 1.0 + 1.2 * uWarp;
+  }
+  // in place of the stars too small to draw, their light evened out
+  c = c * far + vec3(0.9, 0.92, 1.0) * (1.0 - far) * (0.012 + 0.05 * uWarp);
+  return c + cloud;
 }
 
 // the disk's light where a ray crosses its plane: rgb already weighted by alpha
@@ -169,8 +186,8 @@ void main() {
       return;
     }
     float s2 = s * s;
-    uv /= 1.0 - 0.86 * s2 * s2 * s2;
-    open = 1.0 - s2 * s2 * s2 * s2 * 0.6;
+    uv /= 1.0 - 0.93 * s2 * s2;
+    open = 1.0 - s2 * s2 * s2 * s2 * 0.5;
   }
   uv /= uFocal;
 
@@ -181,6 +198,10 @@ void main() {
   vec3 up = vec3(0.0, ce, se);
   float cr = cos(uRoll), sr = sin(uRoll);
   vec3 rd = normalize(fw + uv.x * (cr * rt + sr * up) + uv.y * (cr * up - sr * rt));
+  // The camera hovers at its radius, where lengths along the radius are longer by
+  // 1 / sqrt(1 - 1/r) than the coordinates say. Far away that is nothing; close in it squeezes
+  // the whole sky outside into a narrowing cone, stretched round the shadow's edge.
+  rd = normalize(rd + fw * dot(rd, fw) * (sqrt(max(0.0, 1.0 - 1.0 / uDist)) - 1.0));
 
   vec3 p = ro;
   vec3 v = rd;
@@ -215,7 +236,10 @@ void main() {
   float wide = max(0.012, 0.75 * uDist / (uFocal * uPx));
   float ring = exp(-(b - 2.6) * (b - 2.6) / (wide * wide));
   col += (1.0 - A) * mix(uMid, uHi, 0.55) * ring * (0.55 - 0.3 * uv.x / (length(uv) + 1.0e-5));
-  if (out_) col += (1.0 - A) * (vec3(0.0196, 0.0157, 0.0275) + sky(normalize(v)));
+  if (out_) {
+    vec3 to = normalize(v);
+    col += (1.0 - A) * (vec3(0.0196, 0.0157, 0.0275) + sky(to, smoothstep(0.0, 0.75, dot(rd, to))));
+  }
 
   // the disk's glare around the hole
   float halo = exp(-rho / (uShadow * 2.4 + 1.0));
@@ -293,6 +317,7 @@ export function createHole(canvas) {
     "uShadow",
     "uWin",
     "uGain",
+    "uWarp",
     "uSeed",
     "uOuter",
     "uLo",
@@ -333,6 +358,8 @@ export function createHole(canvas) {
      * @param {number} s.zoom
      * @param {number} s.win opening radius in CSS px, Infinity when there is none
      * @param {number} s.gain
+     * @param {number} [s.warp] 0 at rest, 1 while falling through: more of the sky lights up, and
+     *   is seen drawn out into arcs round the hole
      * @param {number} s.time seconds
      * @param {{ lo: number[], mid: number[], hi: number[], seed: number, elev: number, roll: number, outer: number }} s.look
      */
@@ -351,6 +378,7 @@ export function createHole(canvas) {
       gl.uniform1f(U.uShadow, Math.min(4000, focal * Math.tan(Math.asin(sin))));
       gl.uniform1f(U.uWin, Number.isFinite(s.win) ? s.win : 1e6);
       gl.uniform1f(U.uGain, s.gain);
+      gl.uniform1f(U.uWarp, s.warp ?? 0);
       gl.uniform1f(U.uSeed, s.look.seed);
       gl.uniform1f(U.uOuter, s.look.outer);
       gl.uniform3fv(U.uLo, s.look.lo);
