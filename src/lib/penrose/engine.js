@@ -5,9 +5,10 @@
 // drawn on a conformally compactified Penrose diamond. Selecting a post boosts and translates the
 // view so its neighbourhood keeps one shape; the grid, the light and the labels all bend with it.
 //
-// Main sits in the middle with one universe (category) beyond each edge. Switching universe is a
-// fast flight through one spacetime; opening a post falls into its event (the photon ring grows
-// over the screen) and then hands over to the post page.
+// Main sits in the middle with one universe (category) beyond each edge. On Main a light cone
+// follows the pointer and lights the newest posts of each universe that lie inside it. Switching
+// universe is a fast flight through one spacetime; opening a post falls into its event (the
+// photon ring grows over the screen) and then hands over to the post page.
 
 import { H2, VIEW, mapF, place } from "./space";
 
@@ -21,6 +22,8 @@ const NRM = {
   L: [-0.7071, -0.7071],
 };
 const HOME = 0;
+// the frame Main rests in
+const MAIN = { t: 0, x: 0, eta: 0, s: 4 };
 const STRANDS = [-1, -0.62, -0.3, 0, 0.3, 0.62, 1];
 const FONT = '"Pretendard", system-ui, sans-serif';
 // a strand's glow: its spread (px), and [extra width, share of the peak] for each halo stroke
@@ -36,15 +39,14 @@ const HALO = [
  * @param {HTMLCanvasElement} o.canvas
  * @param {HTMLElement} o.stage the full-size element around the canvas: it takes the input and sets the size
  * @param {boolean} [o.perf] show frame timings in the corner (the page's ?perf)
- * @param {string} o.title the site name, written on Main
+ * @param {string} o.title the site name, announced on Main
  * @param {{ slug: string, title: string, titleEn?: string, date: string, universe: number }[]} o.posts universe is 1..4
- * @param {(lang: "ko" | "en") => { names: string[], copyright: string, newPost: string, signIn: string, label: string }} o.strings
+ * @param {(lang: "ko" | "en") => { names: string[], label: string }} o.strings
  * @param {"ko" | "en"} o.lang
  * @param {null | "guest" | "user" | "owner"} o.me who is looking (null until known)
  * @param {string | null} o.select slug to start on (falling back out of its event)
  * @param {(slug: string) => void} o.onOpen
- * @param {() => void} o.onWrite
- * @param {() => void} o.onSignIn
+ * @param {() => void} o.onWrite the owner pressed N
  * @param {(text: string) => void} o.onLive
  */
 // iPhones report 3; past 2 the canvas costs more than twice the pixels for no visible gain
@@ -57,8 +59,6 @@ export function createPenrose(o) {
   let ctx = main; // where the scene is painted: the screen, or the still layer
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let me = o.me;
-  // the one line under the copyright: write for the owner, sign in for a guest
-  const action = () => (me === "owner" ? S.newPost : me === "guest" ? S.signIn : null);
   let S = o.strings(o.lang);
   let lang = o.lang;
   // a post's title in the reader's language, Korean when it has no English version
@@ -73,7 +73,7 @@ export function createPenrose(o) {
   }
 
   let posts = [];
-  let st = { t: 0, x: 0, eta: 0, s: 4 };
+  let st = { ...MAIN };
   let goal = { ...st };
   let cur = -1;
   let uni = 0;
@@ -93,11 +93,11 @@ export function createPenrose(o) {
   let beams = [];
   let trip = null;
   let small = [];
-  let homeMesh = null;
   let warp = null;
   const gO = { t: 0, x: 0 }; // grid origin, carried across a universe switch so the grid never jumps
   let dive = null;
   let drag = null;
+  let ptr = null; // the pointer on the canvas, for Main's light cone
   let springing = false;
   let raf = 0;
   let last = 0;
@@ -187,7 +187,7 @@ export function createPenrose(o) {
     st.x === goal.x &&
     st.eta === goal.eta &&
     st.s === goal.s;
-  const stillKey = () => `${st.t},${st.x},${st.eta},${st.s},${uni},${cur},${hoverDir},${me},${gen}`;
+  const stillKey = () => `${st.t},${st.x},${st.eta},${st.s},${uni},${cur},${hoverDir},${gen}`;
 
   function resize() {
     const r = stage.getBoundingClientRect();
@@ -208,7 +208,7 @@ export function createPenrose(o) {
     k = (Math.min(W, H) / 2 - m) / H2;
     cx = W / 2;
     cy = H / 2;
-    buildHome();
+    buildMain();
     buildSmall();
     draw();
   }
@@ -234,6 +234,9 @@ export function createPenrose(o) {
       layerKey = null;
       scene(false);
     }
+
+    if (uni === HOME) paintMain();
+    else coneMoving = false;
 
     // film grain
     const ox = (clock * 37) % 160;
@@ -374,8 +377,7 @@ export function createPenrose(o) {
       }
       hits.push([a, b, p.i]);
     }
-    if (uni === HOME) drawHomeTitle();
-    else drawLabels();
+    if (uni !== HOME) drawLabels();
 
     // neighbouring universes, written along each edge
     ctx.font = `500 13px ${FONT}`;
@@ -751,136 +753,267 @@ export function createPenrose(o) {
     ctx.restore();
   }
 
-  const GITHUB_MARK = new Path2D(
-    "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z",
-  );
+  // --- Main: a light cone and the posts inside it -------------------------------
+  // The newest posts of each universe sit on Main, toward that universe's edge. A light cone opens
+  // from the pointer (from Main's centre when there is none). The posts inside it, the ones a
+  // signal from there could reach or could have come from, light up, and the nearest is named.
 
-  // Main's title, glued to spacetime: it reads flat at rest and springs back after a drag.
-  function buildHome() {
-    if (!W) return;
-    const d = dpr();
-    const fs = Math.round(Math.max(28, Math.min(64, k * 0.3)));
-    const pad = 30;
-    const c = document.createElement("canvas");
-    const g = c.getContext("2d");
-    g.font = `650 ${fs}px ${FONT}`;
-    g.letterSpacing = "-0.02em";
-    const w = Math.ceil(g.measureText(o.title).width) + pad * 2;
-    const act = action();
-    const h = Math.ceil(fs * 1.9) + pad * 2 + (act ? 50 : 0);
-    c.width = w * d;
-    c.height = h * d;
-    g.setTransform(d, 0, 0, d, 0, 0);
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.font = `650 ${fs}px ${FONT}`;
-    g.letterSpacing = "-0.02em";
-    g.shadowColor = "rgba(255,170,110,.45)";
-    g.shadowBlur = 24;
-    g.fillStyle = "#f6efe6";
-    g.fillText(o.title, w / 2, pad + fs * 0.55);
-    g.shadowBlur = 0;
-    g.letterSpacing = "0px";
-    g.font = `13px ${FONT}`;
-    g.fillStyle = "rgba(200,195,215,.45)";
-    g.fillText(S.copyright, w / 2, pad + fs * 1.35 + 8);
-    const ny = pad + fs * 1.35 + 8 + 40;
-    let aw = 0;
-    if (act) {
-      // an outlined pill: GitHub mark + sign-in for a guest, a plus + new post for the owner
-      g.font = `500 13px ${FONT}`;
-      g.letterSpacing = ".02em";
-      const tw = g.measureText(act).width;
-      const ic = 15;
-      const gap = 8;
-      const bh = 36;
-      aw = tw + ic + gap + 36;
-      const bx = w / 2 - aw / 2;
-      g.beginPath();
-      g.roundRect(bx, ny - bh / 2, aw, bh, bh / 2);
-      g.fillStyle = "rgba(255,180,122,.08)";
-      g.fill();
-      g.lineWidth = 1;
-      g.strokeStyle = "rgba(255,180,122,.55)";
-      g.stroke();
-      g.fillStyle = "rgba(255,196,150,.95)";
-      if (me === "owner") {
-        const m = ic / 2 - 2;
-        g.beginPath();
-        g.moveTo(bx + 18 + ic / 2 - m, ny);
-        g.lineTo(bx + 18 + ic / 2 + m, ny);
-        g.moveTo(bx + 18 + ic / 2, ny - m);
-        g.lineTo(bx + 18 + ic / 2, ny + m);
-        g.lineWidth = 1.6;
-        g.lineCap = "round";
-        g.strokeStyle = "rgba(255,196,150,.95)";
-        g.stroke();
-      } else {
-        g.save();
-        g.translate(bx + 18, ny - ic / 2);
-        g.scale(ic / 16, ic / 16);
-        g.fill(GITHUB_MARK);
-        g.restore();
-      }
-      g.textAlign = "left";
-      g.fillText(act, bx + 18 + ic + gap, ny + 0.5);
-      g.textAlign = "center";
-    }
-    const NX = 36;
-    const NY = 8;
-    const sc = 4;
-    const top = -(pad + fs * 0.55);
-    // on a small diamond the block would reach past the rim, where the map folds over;
-    // shrink it until the text and button stay inside
-    // the button sits lower, where the edge labels are, so it gets less room than the title
-    const ke = Math.max(
-      k,
-      (w / 2 - pad + fs * 0.55) / ((Math.PI / 2) * 0.85),
-      (aw / 2 + ny + top + 18) / ((Math.PI / 2) * 0.6),
-    );
-    // the empty margin may still cross the rim: pin it there instead of letting tan wrap
+  // where a universe's posts sit, newest first: [along its edge's normal, across it], as shares
+  // of the distance from the centre to that edge
+  const SLOT = [
+    [0.36, -0.3],
+    [0.54, 0.24],
+    [0.68, -0.1],
+  ];
+  let dots = [];
+  const apex = { x: 0, y: 0, set: false };
+  let coneMoving = false;
+  let coneAt = 0;
+
+  // A point given in px from the centre, as it lies while Main is at rest, becomes an event: drawn
+  // through the live map it bends with the grid and springs back with it.
+  function restEvent(a, b) {
     const lim = Math.PI / 2 - 0.02;
-    const pin = (a) => Math.max(-lim, Math.min(lim, a));
-    const toEvent = (X, T) => {
-      const u = Math.tan(pin(T - X));
-      const v = Math.tan(pin(T + X));
-      return { t: ((u + v) / 2) * sc, x: ((v - u) / 2) * sc };
-    };
-    // a few hit points across the line so its whole width is tappable
-    const at = [];
-    if (act)
-      for (let i = -1; i <= 1; i += 0.5) at.push(toEvent((i * aw) / 2 / ke, -(ny + top) / ke));
-    if (homeMesh) homeMesh.tex.width = homeMesh.tex.height = 0;
-    gen++;
-    homeMesh = { NX, NY, d, tex: c, v: [], at };
-    for (let j = 0; j <= NY; j++)
-      for (let i = 0; i <= NX; i++) {
-        const sx = (i / NX) * w;
-        const sy = (j / NY) * h;
-        homeMesh.v.push({ sx, sy, ...toEvent((sx - w / 2) / ke, -(sy + top) / ke) });
-      }
+    const pin = (q) => Math.max(-lim, Math.min(lim, q));
+    const u = Math.tan(pin((-b - a) / k));
+    const v = Math.tan(pin((-b + a) / k));
+    return { t: ((u + v) / 2) * MAIN.s, x: ((v - u) / 2) * MAIN.s };
   }
 
-  function drawHomeTitle() {
-    if (!homeMesh) return;
+  function buildMain() {
+    if (!W) return;
+    const R = (k * H2) / Math.SQRT2;
+    const old = new Map(dots.map((d) => [`${d.c} ${d.post.slug}`, d]));
+    dots = [];
+    for (let c = 1; c <= 4; c++) {
+      const dir = Object.keys(OUT).find((key) => OUT[key] === c);
+      const [nx, ny] = NRM[dir];
+      SLOT.forEach(([p, q], n) => {
+        const i = ALL[c].length - 1 - n;
+        if (i < 0) return;
+        const was = old.get(`${c} ${ALL[c][i].slug}`);
+        dots.push({
+          e: restEvent(R * (p * nx - q * ny), R * (p * ny + q * nx)),
+          post: ALL[c][i],
+          i,
+          c,
+          dir,
+          lit: was ? was.lit : 0,
+          named: was ? was.named : 0,
+        });
+      });
+    }
+  }
+
+  // the post on Main under the pointer, if any
+  function mainHit() {
+    if (uni !== HOME || warp || !ptr) return null;
+    let best = null;
+    let bd = 22;
+    for (const d of dots) {
+      const [a, b] = px(...map(d.e.t, d.e.x));
+      const q = Math.hypot(a - ptr.x, b - ptr.y);
+      if (q < bd) {
+        bd = q;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  // a soft round glow with a Gaussian falloff (a two-stop gradient ends in a visible edge)
+  function halo(a, b, r, rgb, al) {
+    const g = ctx.createRadialGradient(a, b, 0, a, b, r);
+    for (let i = 0; i <= 8; i++) {
+      const q = i / 8;
+      const f = (Math.exp(-4.2 * q * q) - 0.015) / 0.985;
+      g.addColorStop(q, `rgba(${rgb},${Math.max(0, al * f).toFixed(4)})`);
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(a, b, r, 0, 7);
+    ctx.fill();
+  }
+
+  // a null ray from the apex: bright there, gone by its far end, with the beams' soft glow
+  function ray(dx, dy, len, al, rgb, glowRgb) {
+    const a = apex.x + dx * len;
+    const b = apex.y + dy * len;
+    ctx.beginPath();
+    ctx.moveTo(a, b);
+    ctx.lineTo(apex.x, apex.y);
+    const lw = 1.1;
+    const peak = (al * 0.9 * lw) / (GLOW * 2.5066);
+    for (const [gw, ga] of HALO) {
+      const gg = ctx.createLinearGradient(a, b, apex.x, apex.y);
+      gg.addColorStop(0, `rgba(${glowRgb},0)`);
+      gg.addColorStop(1, `rgba(${glowRgb},${(peak * ga).toFixed(4)})`);
+      ctx.strokeStyle = gg;
+      ctx.lineWidth = lw + gw;
+      ctx.stroke();
+    }
+    const gr = ctx.createLinearGradient(a, b, apex.x, apex.y);
+    gr.addColorStop(0, `rgba(${rgb},0)`);
+    gr.addColorStop(1, `rgba(${rgb},${al})`);
+    ctx.strokeStyle = gr;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+  }
+
+  // Painted every frame over the still layer: the cone follows the pointer, so it is never cached.
+  function paintMain() {
+    const dt = Math.min(0.1, Math.max(0, clock - coneAt));
+    coneAt = clock;
+    const toward = (from, to, rate) =>
+      reduce ? to : from + (to - from) * (1 - Math.pow(rate, dt));
+    // leaving Main, the cone is gone as the flight starts; arriving, it comes up as the view lands
+    const show = warp
+      ? warp.phase
+        ? cl((clock - warp.born) / 0.6)
+        : cl(1 - (clock - warp.born) / 0.2)
+      : 1;
+
+    // the apex: the pointer, kept inside the diamond, or Main's centre when there is none
+    let [tx, ty] = ptr ? [ptr.x, ptr.y] : px(...map(MAIN.t, MAIN.x));
+    const m = (Math.abs(tx - cx) + Math.abs(ty - cy)) / (k * H2 * 0.9);
+    if (m > 1) {
+      tx = cx + (tx - cx) / m;
+      ty = cy + (ty - cy) / m;
+    }
+    if (!apex.set) {
+      apex.x = tx;
+      apex.y = ty;
+      apex.set = true;
+    }
+    apex.x = toward(apex.x, tx, 0.00002);
+    apex.y = toward(apex.y, ty, 0.00002);
+    coneMoving = Math.abs(apex.x - tx) + Math.abs(apex.y - ty) > 0.3;
+
     ctx.save();
     diamondPath();
     ctx.clip();
-    drawCells(
-      homeMesh,
-      homeMesh.v.map((q) => px(...map(q.t, q.x))),
-      null,
-    );
-    for (const a of homeMesh.at) hits.push([...px(...map(a.t, a.x)), "act"]);
+    ctx.globalAlpha = show;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    // the future above (the photon ring's orange), the past below (the grid's blue)
+    const far = k * H2 * 2.2;
+    for (const [sgn, rgb, al] of [
+      [-1, "255,176,120", 0.15],
+      [1, "150,170,255", 0.08],
+    ]) {
+      const g = ctx.createRadialGradient(apex.x, apex.y, 0, apex.x, apex.y, k * H2 * 1.3);
+      g.addColorStop(0, `rgba(${rgb},${al})`);
+      g.addColorStop(0.45, `rgba(${rgb},${(al * 0.42).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(apex.x, apex.y);
+      ctx.lineTo(apex.x - far, apex.y + sgn * far);
+      ctx.lineTo(apex.x + far, apex.y + sgn * far);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // null rays stay at 45 degrees whatever the view does
+    const len = k * H2 * 1.25;
+    for (const dx of [-1, 1]) {
+      ray(dx, -1, len, 0.75, "255,205,160", "255,154,77");
+      ray(dx, 1, len, 0.4, "190,200,255", "150,170,255");
+    }
+    halo(apex.x, apex.y, 18, "255,215,180", 0.7);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "#fff1e0";
+    ctx.beginPath();
+    ctx.arc(apex.x, apex.y, 2.2, 0, 7);
+    ctx.fill();
+
+    // posts: timelike from the apex (inside either cone) light up, the rest stay dim
+    const at = dots.map((d) => px(...map(d.e.t, d.e.x)));
+    let focus = null;
+    let fd = Infinity;
+    dots.forEach((d, n) => {
+      const [a, b] = at[n];
+      const inside = Math.abs(b - apex.y) > Math.abs(a - apex.x) + 1;
+      d.lit = toward(d.lit, inside ? 1 : 0, 0.0005);
+      if (Math.abs(d.lit - (inside ? 1 : 0)) > 0.01) coneMoving = true;
+      const q = Math.hypot(a - apex.x, b - apex.y);
+      if (inside && q < fd) {
+        fd = q;
+        focus = d;
+      }
+    });
+    dots.forEach((d, n) => {
+      const [a, b] = at[n];
+      const dim = 0.42 * (0.3 + 0.7 * fade((a - cx) / k, (cy - b) / k)) * (1 - d.lit);
+      if (dim > 0.005) {
+        halo(a, b, 12, "220,225,255", 0.35 * dim);
+        ctx.fillStyle = `rgba(240,240,255,${(0.9 * dim).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(a, b, 2.4, 0, 7);
+        ctx.fill();
+      }
+      if (d.lit > 0.01) {
+        ctx.globalCompositeOperation = "lighter";
+        halo(a, b, 14 + 14 * d.lit, "255,170,100", 0.6 * d.lit);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = `rgba(255,232,208,${d.lit.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(a, b, 2.8, 0, 7);
+        ctx.fill();
+      }
+      d.named = toward(d.named, d === focus ? 1 : 0, 0.0005);
+      if (Math.abs(d.named - (d === focus ? 1 : 0)) > 0.01) coneMoving = true;
+    });
     ctx.restore();
+
+    // The nearest lit post is named. Its label is drawn outside the diamond's clip and kept on the
+    // canvas, so a long title on a narrow screen is never cut.
+    dots.forEach((d, n) => {
+      if (d.named * show <= 0.01) return;
+      const [a, b] = at[n];
+      const title = titleOf(d.post);
+      const meta = `${catName(d.c)} · ${d.post.date.replaceAll("-", ".")}`;
+      const tf = `600 16px ${FONT}`;
+      const mf = `12px ${FONT}`;
+      ctx.save();
+      ctx.globalAlpha = d.named * show;
+      ctx.textBaseline = "middle";
+      ctx.font = tf;
+      let w = ctx.measureText(title).width;
+      ctx.font = mf;
+      w = Math.max(w, ctx.measureText(meta).width);
+      // beside the dot, away from the apex; on the other side if that runs over the rim or over
+      // another post; above the dot when neither side has room on the canvas
+      const room = (s) => k * H2 - Math.abs(b - cy) - s * (a - cx);
+      const over = (s) =>
+        at.filter(
+          ([x, y], j) => j !== n && Math.abs(y - b) < 24 && s * (x - a) > 0 && s * (x - a) < w + 30,
+        ).length;
+      let side = a >= apex.x ? 1 : -1;
+      if (room(side) < w + 30 && room(-side) > room(side)) side = -side;
+      else if (over(side) > over(-side) && room(-side) >= w + 30) side = -side;
+      let left = side > 0 ? a + 20 : a - 20 - w;
+      let y = b;
+      if (left < 8 || left + w > W - 8) {
+        left = Math.max(8, Math.min(W - 8 - w, a - w / 2));
+        y = b - 36;
+        side = 1;
+      }
+      ctx.textAlign = side > 0 ? "left" : "right";
+      const x = side > 0 ? left : left + w;
+      ctx.font = tf;
+      ctx.fillStyle = "#f3ece2";
+      ctx.fillText(title, x, y - 9);
+      ctx.font = mf;
+      ctx.fillStyle = "rgba(200,195,205,.75)";
+      ctx.fillText(meta, x, y + 11);
+      ctx.restore();
+    });
   }
 
   // --- selection --------------------------------------------------------------
   function live() {
     const p = posts[cur];
-    o.onLive(
-      p ? `${catName(uni)} ${S.label}. ${titleOf(p)}, ${p.date}` : `${o.title}. ${S.copyright}`,
-    );
+    o.onLive(p ? `${catName(uni)} ${S.label}. ${titleOf(p)}, ${p.date}` : o.title);
   }
 
   function go(i) {
@@ -926,7 +1059,7 @@ export function createPenrose(o) {
     small = [];
     dropLabels();
     if (cur < 0) {
-      st = { t: 0, x: 0, eta: 0, s: 4 };
+      st = { ...MAIN };
       goal = { ...st };
       return;
     }
@@ -939,19 +1072,19 @@ export function createPenrose(o) {
   // onto infinity, then the next universe streams in from the opposite side and settles.
   const wdir = (d) => [-NRM[d][1], NRM[d][0]]; // screen edge normal -> (t,x) direction
   const reach = (q) => Math.tan(Math.min(q, 1) * H2 * 0.97);
-  function warpStart(dir, q0 = 0) {
+  function warpStart(dir, q0 = 0, at = -1) {
     if (warp || face[dir] == null) return;
     beams = [];
     trip = null;
     springing = false;
     if (reduce) {
       face = layout(face[dir]);
-      enter(face.F);
+      enter(face.F, at);
       live();
       kick();
       return;
     }
-    warp = { dir, born: clock - Math.sqrt(q0) * 0.38, phase: 0, base: { ...goal } };
+    warp = { dir, born: clock - Math.sqrt(q0) * 0.38, phase: 0, base: { ...goal }, at };
     kick();
   }
   function warpStep() {
@@ -966,7 +1099,7 @@ export function createPenrose(o) {
       if (q >= 1) {
         const old = { ...st };
         face = layout(face[w.dir]);
-        enter(face.F);
+        enter(face.F, w.at);
         w.base = { ...goal };
         w.from = { eta: old.eta, s: old.s };
         const nt = w.base.t - vt * reach(1) * w.base.s;
@@ -1105,7 +1238,7 @@ export function createPenrose(o) {
   function step(now) {
     raf = 0;
     // nothing is moving: the twinkle and the grain are fine at half the frame rate
-    if (layerKey !== null && settled() && now - last < 30) return kick();
+    if (layerKey !== null && settled() && !coneMoving && now - last < 30) return kick();
     // Real time, so a slow device drops frames instead of playing in slow motion. Only a long
     // gap (the tab was away, the loop was asleep) is treated as a single frame.
     let dt = (now - (last || now)) / 1000;
@@ -1187,6 +1320,15 @@ export function createPenrose(o) {
     const v = Math.tan(T + X) * Math.exp(st.eta);
     return [((u + v) / 2) * st.s, ((v - u) / 2) * st.s];
   }
+  // A mouse leaves the stage and the cone goes home; a finger's last touch stays where it was.
+  function point(e) {
+    const r = cv.getBoundingClientRect();
+    ptr = { x: e.clientX - r.left, y: e.clientY - r.top, touch: e.pointerType === "touch" };
+  }
+  function onLeave() {
+    if (ptr && !ptr.touch) ptr = null;
+    kick();
+  }
   function labelHit(e) {
     const r = cv.getBoundingClientRect();
     const x = e.clientX - r.left;
@@ -1215,6 +1357,7 @@ export function createPenrose(o) {
 
   // the inner part of the diamond pans; dragging the rim inward crosses that edge
   function onDown(e) {
+    point(e);
     if (warp || dive) return;
     const r = cv.getBoundingClientRect();
     const X = (e.clientX - r.left - cx) / k;
@@ -1233,14 +1376,13 @@ export function createPenrose(o) {
     stage.setPointerCapture(e.pointerId);
   }
   function onMove(e) {
+    point(e);
     if (!drag) {
       const h = labelHit(e);
-      const over = h || hitAt(e) !== null;
+      const over = h || hitAt(e) !== null || mainHit() !== null;
       stage.style.cursor = over ? "pointer" : "";
-      if (h !== hoverDir) {
-        hoverDir = h;
-        kick();
-      }
+      if (h !== hoverDir) hoverDir = h;
+      kick();
       return;
     }
     const dx = e.clientX - drag.x;
@@ -1288,8 +1430,9 @@ export function createPenrose(o) {
     if (!drag.moved) {
       const edge = labelHit(e);
       const best = hitAt(e);
+      const dot = mainHit();
       if (edge) warpStart(edge);
-      else if (best === "act") (me === "owner" ? o.onWrite : o.onSignIn)();
+      else if (dot) warpStart(dot.dir, 0, dot.i);
       else if (best !== null) {
         if (best === cur) openPost();
         else go(best);
@@ -1341,6 +1484,7 @@ export function createPenrose(o) {
   stage.addEventListener("pointermove", onMove);
   stage.addEventListener("pointerup", onUp);
   stage.addEventListener("pointercancel", onUp);
+  stage.addEventListener("pointerleave", onLeave);
   addEventListener("keydown", onKey);
   const ro = new ResizeObserver(resize);
   ro.observe(stage);
@@ -1365,7 +1509,6 @@ export function createPenrose(o) {
   document.fonts?.ready.then(() => {
     if (!alive) return;
     dropLabels();
-    buildHome();
     buildSmall();
     kick();
   });
@@ -1376,16 +1519,12 @@ export function createPenrose(o) {
       lang = l;
       S = o.strings(l);
       dropLabels();
-      buildHome();
       buildSmall();
       live();
       kick();
     },
     setMe(m) {
-      if (me === m) return;
       me = m;
-      buildHome();
-      kick();
     },
     destroy() {
       alive = false;
@@ -1398,6 +1537,7 @@ export function createPenrose(o) {
       stage.removeEventListener("pointermove", onMove);
       stage.removeEventListener("pointerup", onUp);
       stage.removeEventListener("pointercancel", onUp);
+      stage.removeEventListener("pointerleave", onLeave);
       removeEventListener("keydown", onKey);
     },
   };

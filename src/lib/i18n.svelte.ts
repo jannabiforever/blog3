@@ -9,6 +9,7 @@ const STRINGS = {
     main: "메인",
     copyright: "© 2026 유정인",
     newPost: "새 글",
+    signIn: "GitHub로 계속",
     diagram:
       "펜로즈 다이어그램 위의 글 지도. 점을 누르면 그 글로 이동하고, 선택한 글을 한 번 더 누르면 열려요. 끌어서 둘러보고, 가장자리를 안쪽으로 끌면 그 너머 우주로 넘어가요.",
     universe: "우주",
@@ -60,6 +61,7 @@ const STRINGS = {
     main: "Main",
     copyright: "© 2026 Jungin Yu",
     newPost: "New post",
+    signIn: "Continue with GitHub",
     diagram:
       "Posts on a Penrose diagram. Click a dot to move to it, click the selected one again to open it. Drag to look around; drag an edge inward to cross into the universe beyond it.",
     universe: "universe",

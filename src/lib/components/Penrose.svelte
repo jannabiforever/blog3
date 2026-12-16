@@ -4,6 +4,7 @@
   import { resolve } from "$app/paths";
   import { site } from "$lib/config";
   import { i18n, t } from "$lib/i18n.svelte";
+  import { askMe, viewer } from "$lib/me.svelte";
   import { createPenrose } from "$lib/penrose/engine.js";
   import { UNIVERSES, universesOf } from "$lib/universes";
 
@@ -23,9 +24,6 @@
 
   const strings = (lang: "ko" | "en") => ({
     names: [lang === "ko" ? "메인" : "Main", ...UNIVERSES.map((u) => u[lang])],
-    copyright: lang === "ko" ? "© 2026 유정인" : "© 2026 Jungin Yu",
-    newPost: lang === "ko" ? "새 글" : "New post",
-    signIn: lang === "ko" ? "GitHub로 계속" : "Continue with GitHub",
     label: lang === "ko" ? "우주" : "universe",
   });
 
@@ -49,7 +47,7 @@
         ),
         strings,
         lang: untrack(() => i18n.lang),
-        me: null,
+        me: untrack(() => viewer.me),
         select,
         onOpen: (slug: string) => {
           // coming back lands inside this post's universe, climbing out of its event
@@ -58,20 +56,13 @@
           goto(resolve("/posts/[slug]", { slug }));
         },
         onWrite: () => goto(resolve("/write/[slug]", { slug: "new" })),
-        // a full page load: the OAuth round trip leaves the app and comes back to Main
-        onSignIn: () =>
-          location.assign(`${resolve("/auth/github")}?next=${encodeURIComponent("/")}`),
         onLive: (text: string) => (liveText = text),
       }),
     );
     engine = e;
     stage.focus({ preventScroll: true });
 
-    // the page is CDN-cached for everyone, so who is looking is asked separately
-    fetch(resolve("/api/me"))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((me) => me && e.setMe(me.owner ? "owner" : me.login ? "user" : "guest"))
-      .catch(() => {});
+    askMe();
 
     return () => {
       e.destroy();
@@ -82,6 +73,12 @@
   $effect(() => {
     const lang = i18n.lang;
     untrack(() => engine?.setLang(lang));
+  });
+
+  // the owner's N shortcut for a new post
+  $effect(() => {
+    const me = viewer.me;
+    untrack(() => engine?.setMe(me));
   });
 </script>
 

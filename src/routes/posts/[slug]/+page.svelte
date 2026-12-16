@@ -8,6 +8,7 @@
   import Reactions from "$lib/components/Reactions.svelte";
   import ReadBackdrop from "$lib/components/ReadBackdrop.svelte";
   import { i18n, t } from "$lib/i18n.svelte";
+  import { viewer } from "$lib/me.svelte";
   import { UNIVERSES, universesOf } from "$lib/universes";
   import type { PageData } from "./$types";
 
@@ -29,14 +30,8 @@
       .join(", "),
   );
 
-  // the page is CDN-cached for everyone, so the owner's edit link is turned on here
-  let owner = $state(false);
-  $effect(() => {
-    fetch(resolve("/api/me"))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((me) => (owner = Boolean(me?.owner)))
-      .catch(() => {});
-  });
+  // the page is CDN-cached for everyone, so the owner's edit link is turned on client-side
+  const owner = $derived(viewer.me === "owner");
 
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
