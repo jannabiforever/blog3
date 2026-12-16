@@ -6,7 +6,12 @@
   import { VIEWS, setView, view, type View } from "$lib/view.svelte";
 
   const langs: Lang[] = ["en", "ko"];
-  const hint = (v: View) => t(v === "penrose" ? "penroseHint" : "feynmanHint");
+  // each view is named for its physicist, whose portrait sits behind the name (credits in
+  // static/views/CREDITS.md)
+  const portrait: Record<View, string> = {
+    penrose: "/views/penrose.jpg",
+    feynman: "/views/feynman.jpg",
+  };
 
   let dialog: HTMLDialogElement;
 
@@ -23,6 +28,17 @@
   }
 </script>
 
+{#snippet pill(v: View, big = false, lit = false)}
+  <span
+    aria-hidden="true"
+    class="pointer-events-none absolute inset-y-0 right-0 w-[70%] bg-cover bg-[50%_22%] opacity-45 grayscale transition-opacity duration-200 [mask-image:linear-gradient(to_right,transparent,#000_70%)] group-hover:opacity-70 group-aria-pressed:opacity-80 {lit
+      ? 'opacity-80'
+      : ''}"
+    style="background-image: url({portrait[v]})"
+  ></span>
+  <span class="relative {big ? 'text-[15px]' : ''}">{t(v)}</span>
+{/snippet}
+
 <div class="fixed top-4.5 left-5 z-10 text-[12px] font-medium text-faint" style={ink}>
   <div role="group" aria-label={t("language")} class="flex items-center gap-0.5 tracking-widest">
     {#each langs as l, i (l)}
@@ -38,17 +54,16 @@
     {/each}
   </div>
 
-  <ul aria-label={t("view")} class="mt-1 hidden flex-col sm:flex">
+  <ul aria-label={t("view")} class="mt-2 ml-1 hidden flex-col gap-2 sm:flex">
     {#each VIEWS as v (v)}
       <li>
         <button
           type="button"
           aria-pressed={view.current === v}
           onclick={() => setView(v)}
-          class="group flex items-baseline gap-2 px-1.5 py-1.5 text-left transition-colors hover:text-ink aria-pressed:text-accent"
+          class="group relative flex h-9 w-[120px] items-center overflow-hidden rounded-full border border-faint-3 px-3.5 text-left transition-colors hover:border-faint hover:text-ink aria-pressed:border-accent aria-pressed:text-accent"
         >
-          {t(v)}
-          <span class="text-[11px] font-normal text-faint-3 group-hover:text-faint">{hint(v)}</span>
+          {@render pill(v)}
         </button>
       </li>
     {/each}
@@ -58,10 +73,10 @@
     type="button"
     aria-haspopup="dialog"
     onclick={() => dialog.showModal()}
-    class="flex items-center gap-1.5 px-1.5 py-1.5 text-accent sm:hidden"
+    class="group relative mt-2 ml-1 flex h-9 w-[120px] items-center gap-1.5 overflow-hidden rounded-full border border-accent px-3.5 text-accent sm:hidden"
   >
     <span class="sr-only">{t("view")}:</span>
-    {t(view.current)}
+    {@render pill(view.current, false, true)}
     <svg
       width="9"
       height="9"
@@ -69,7 +84,8 @@
       aria-hidden="true"
       fill="none"
       stroke="currentColor"
-      stroke-width="1.4"><path d="M2 3.5l3 3 3-3" /></svg
+      stroke-width="1.4"
+      class="relative"><path d="M2 3.5l3 3 3-3" /></svg
     >
   </button>
 </div>
@@ -80,17 +96,16 @@
   onclick={(e) => e.target === dialog && dialog.close()}
   class="m-auto w-[min(20rem,calc(100vw-3rem))] rounded-xl border border-hair bg-bg/95 p-2 text-ink backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
 >
-  <ul>
+  <ul class="flex flex-col gap-2">
     {#each VIEWS as v (v)}
       <li>
         <button
           type="button"
           aria-pressed={view.current === v}
           onclick={() => pick(v)}
-          class="flex w-full flex-col items-start gap-0.5 rounded-lg px-4 py-3 text-left text-[15px] transition-colors hover:bg-surface aria-pressed:text-accent"
+          class="group relative flex h-14 w-full items-center overflow-hidden rounded-full border border-hair px-5 text-left transition-colors aria-pressed:border-accent aria-pressed:text-accent"
         >
-          {t(v)}
-          <span class="text-[12px] text-faint">{hint(v)}</span>
+          {@render pill(v, true)}
         </button>
       </li>
     {/each}
