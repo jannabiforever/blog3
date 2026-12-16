@@ -11,6 +11,7 @@
   const portrait: Record<View, string> = {
     penrose: "/views/penrose.jpg",
     feynman: "/views/feynman.jpg",
+    hawking: "/views/hawking.jpg",
   };
 
   let dialog: HTMLDialogElement;

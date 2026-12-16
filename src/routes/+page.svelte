@@ -7,6 +7,7 @@
   import Corner from "$lib/components/Corner.svelte";
   import Penrose from "$lib/components/Penrose.svelte";
   import Feynman from "$lib/components/Feynman.svelte";
+  import Hawking from "$lib/components/Hawking.svelte";
   import { goto, replaceState } from "$app/navigation";
   import { t } from "$lib/i18n.svelte";
   import { initView, view, type View } from "$lib/view.svelte";
@@ -68,8 +69,10 @@
     >
       {#if v === "penrose"}
         <Penrose posts={data.posts} {select} />
-      {:else}
+      {:else if v === "feynman"}
         <Feynman posts={data.posts} math={data.math} {select} onOpen={open} />
+      {:else}
+        <Hawking posts={data.posts} {select} onOpen={open} />
       {/if}
     </div>
   {/each}

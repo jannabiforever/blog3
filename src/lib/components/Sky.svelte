@@ -1,5 +1,7 @@
 <script lang="ts">
   // Page-wide night sky behind everything: twinkling stars and a drifting film grain.
+  import { sky } from "$lib/view.svelte";
+
   let canvas: HTMLCanvasElement;
 
   $effect(() => {
@@ -61,7 +63,7 @@
     // ~30 fps is plenty for a twinkle
     function step(now: number) {
       raf = requestAnimationFrame(step);
-      if (now - last < 33) return;
+      if (now - last < 33 || sky.covered) return;
       clock += Math.min(0.1, (now - (last || now)) / 1000);
       last = now;
       draw();
