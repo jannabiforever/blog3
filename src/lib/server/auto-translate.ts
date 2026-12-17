@@ -25,7 +25,14 @@ export async function requestTranslation(slug: string, origin: string): Promise<
     // no background functions under `pnpm dev`: translate in-process, without waiting
     translatePost(raw, env.ANTHROPIC_API_KEY)
       .then(async (english) => {
-        if ((await getRuntimePost(slug)) !== raw) return;
+        // as the background function does: a newer publish asks again, and English
+        // written by hand in the meantime wins
+        const [nowRaw, nowEn] = await Promise.all([
+          getRuntimePost(slug),
+          getRuntimeTranslation(slug),
+        ]);
+        const nowExisting = nowEn === null ? null : parseTranslationSource(`${slug}.en`, nowEn);
+        if (nowRaw !== raw || !needsTranslation(raw, nowExisting)) return;
         await putRuntimeTranslation(slug, english);
         await putTranslationDraft(slug, english);
       })

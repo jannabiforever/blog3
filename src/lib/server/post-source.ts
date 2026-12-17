@@ -28,6 +28,23 @@ export const stampPublishedAt = (raw: string, at: string) =>
     (_, head: string, end: string) => `${head}publishedAt: "${at}"\n${end}`,
   );
 
+/**
+ * Drops the machine-translation marks (`machine`, `source`, `prompt`) from an English
+ * version's frontmatter, so the edited text is kept as hand-written and never redone.
+ */
+export function asHandWritten(raw: string): string {
+  return raw.replace(
+    /^(---\r?\n)([\s\S]*?\r?\n)(---)/,
+    (_, open: string, head: string, end: string) => {
+      const kept = head
+        .split(/(?<=\n)/)
+        .filter((line) => !/^(machine|source|prompt)\s*:/.test(line))
+        .join("");
+      return `${open}${kept}${end}`;
+    },
+  );
+}
+
 export interface ParsedPost {
   frontmatter: Frontmatter;
   body: string;

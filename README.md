@@ -57,16 +57,23 @@ Supported in the body:
 
 **GitHub sign-in setup (one time):** GitHub → Settings → Developer settings → OAuth Apps → New OAuth App. Homepage URL `https://yujungin.com`, Authorization callback URL `https://yujungin.com/auth/github/callback`. Copy the Client ID and generate a client secret, then set them in Netlify as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (functions scope) and redeploy. Anyone can then sign in to react to posts (👍 ❤️ 🎉 🤔 👀 under each post); only `site.ownerGithubId` in `src/lib/config.ts` can use `/write`. Until those two variables are set, the reaction bar and the GitHub button stay hidden.
 
-From a terminal instead:
+From a terminal instead (also what Claude uses to publish for you):
 
 ```bash
 export BLOG_PUBLISH_TOKEN=…                # the same secret
+pnpm blog list                             # every post, drafts included (--json for details)
+pnpm blog pull my-post --dir drafts        # → drafts/my-post.md (+ my-post.en.md) to edit
+pnpm blog get my-post [--english]          # print the stored Markdown instead
 pnpm blog publish ~/drafts/my-post.md      # → /posts/my-post (re-run to update)
 pnpm blog publish draft.md --slug my-post  # pick the slug explicitly
+pnpm blog publish my-post.md --en my-post.en.md   # with a hand-written English version
+pnpm blog en my-post my-post.en.md         # set only the English version
+pnpm blog en my-post --remove              # drop it; Claude translates the post again
+pnpm blog image figure.png                 # upload → prints ![](/images/…) to paste in
 pnpm blog delete my-post
 ```
 
-`BLOG_URL=http://localhost:5173` points the CLI at `pnpm dev` (posts then go to a gitignored `.runtime-posts/` folder, the local stand-in for Blobs). Under the hood it's `PUT`/`DELETE /api/posts/<slug>` with `Authorization: Bearer <token>` and the raw Markdown as the body. That makes `pnpm blog publish` the way to bring a Markdown file you already have into the store.
+`BLOG_URL=http://localhost:5173` points the CLI at `pnpm dev` (posts then go to a gitignored `.runtime-posts/` folder, the local stand-in for Blobs). Under the hood it's the owner-only API, every call with `Authorization: Bearer <token>`: `GET /api/posts` (list), `GET`/`PUT`/`DELETE /api/posts/<slug>` (raw Markdown body), `PUT`/`DELETE /api/posts/<slug>/en` and `POST /api/images` (multipart `file`). An English version follows the editor's rules: text identical to what is stored is left alone (so a pulled, untouched machine translation stays machine-made), anything else is saved as hand-written with the `machine`/`source` marks dropped, so Claude never overwrites it.
 
 ---
 
