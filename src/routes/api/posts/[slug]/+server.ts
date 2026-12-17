@@ -1,26 +1,16 @@
 import { error, json } from "@sveltejs/kit";
-import { env } from "$env/dynamic/private";
-import { checkBearer } from "$lib/server/auth";
+import { authorize, PRIVATE, run } from "$lib/server/api";
 import { requestTranslation } from "$lib/server/auto-translate";
-import { MAX_POST_BYTES, PublishError, publishPost, unpublishPost } from "$lib/server/publish";
+import { MAX_POST_BYTES, publishPost, readPost, unpublishPost } from "$lib/server/publish";
 import type { RequestHandler } from "./$types";
 
 export const prerender = false;
 
-function authorize(request: Request) {
-  const result = checkBearer(request.headers.get("authorization"), env.BLOG_PUBLISH_TOKEN);
-  if (result === "not-configured") error(503, "Publishing is disabled on this deployment");
-  if (result === "unauthorized") error(401, "Unauthorized");
-}
-
-async function run<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof PublishError) error(e.status, e.message);
-    throw e;
-  }
-}
+/** The stored Markdown (`raw`) and English version (`en`, or null), for editing elsewhere. */
+export const GET: RequestHandler = async ({ params, request }) => {
+  authorize(request);
+  return json(await run(() => readPost(params.slug)), { headers: PRIVATE });
+};
 
 export const PUT: RequestHandler = async ({ params, request, url }) => {
   authorize(request);

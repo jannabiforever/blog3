@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isValidSlug, parsePostSource, stampPublishedAt } from "./post-source";
+import {
+  asHandWritten,
+  isValidSlug,
+  parsePostSource,
+  parseTranslationSource,
+  stampPublishedAt,
+} from "./post-source";
 
 const post = (frontmatter: string, body = "Hello world.") =>
   `---\n${frontmatter}\n---\n\n${body}\n`;
@@ -54,5 +60,19 @@ describe("stampPublishedAt", () => {
     expect(parsePostSource("test", stamped).frontmatter.publishedAt).toBe(
       "2026-12-15T16:00:00.000Z",
     );
+  });
+});
+
+describe("asHandWritten", () => {
+  it("drops the machine marks and keeps the title and body", () => {
+    const raw = "---\ntitle: Hello\nmachine: true\nsource: abc123\nprompt: v3\n---\n\nBody.\n";
+    const hand = asHandWritten(raw);
+    expect(hand).toBe("---\ntitle: Hello\n---\n\nBody.\n");
+    expect(parseTranslationSource("test", hand).machineSource).toBeUndefined();
+  });
+
+  it("leaves a hand-written version as it is", () => {
+    const raw = "---\ntitle: Hello\n---\n\nmachine: not frontmatter\n";
+    expect(asHandWritten(raw)).toBe(raw);
   });
 });
